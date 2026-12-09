@@ -86,7 +86,7 @@ DEG = math.pi / 180     # N*m/deg -> N*m/rad
 CHASSIS = [
     ParamSpec(
         "wheelbase", "wheelbase", "chassis", ("car", "wheelbase"),
-        unit="mm", scale=MM, decimals=0, positive=True, maximum=5000,
+        unit="mm", scale=MM, decimals=1, positive=True, maximum=5000,
         help="Front to rear axle. The rear tires reach each road feature "
              "wheelbase / speed after the front. FSAE minimum is 1525 mm (60 in).",
         sweep_range=(1500, 1600, 25),
@@ -107,11 +107,11 @@ CHASSIS = [
     ),
     ParamSpec(
         "cg_height", "CG height", "chassis", ("drive", "cg_height"),
-        unit="mm", scale=MM, decimals=0, positive=True, maximum=2000,
+        unit="mm", scale=MM, decimals=1, positive=True, maximum=2000,
         help="Height of the sprung mass CG above the ground, at static ride height. "
              "Sets the pitch moment of acceleration and drag, and the roll moment "
              "of cornering.",
-        sweep_range=(240, 320, 20),
+        sweep_range=(260, 320, 10),
     ),
     ParamSpec(
         "pitch_inertia", "pitch inertia Iyy", "chassis", ("car", "pitch_inertia"),
@@ -138,30 +138,30 @@ ROLL = [
         short="front ARB", unit="Nm/deg", scale=DEG, decimals=0, minimum=0, maximum=100000,
         column="front", row="anti-roll bar (ARB)",
         help="Roll stiffness the bar adds, at the wheels. 0 = no bar.",
-        sweep_range=(0, 600, 150),
+        sweep_range=(0, 900, 150),
     ),
     ParamSpec(
         "rear_arb", "rear anti-roll bar", "roll", ("car", "rear_arb"),
         short="rear ARB", unit="Nm/deg", scale=DEG, decimals=0, minimum=0, maximum=100000,
         column="rear", row="anti-roll bar (ARB)",
         help="Roll stiffness the bar adds, at the wheels. 0 = no bar.",
-        sweep_range=(0, 600, 150),
+        sweep_range=(0, 900, 150),
     ),
     ParamSpec(
         "front_roll_centre", "front roll center height", "roll", ("car", "front_roll_centre"),
-        short="front RC", unit="mm", scale=MM, decimals=0, minimum=-500, maximum=1000,
+        short="front RC", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
         column="front", row="roll center height",
         help="Above the ground. The lateral force at the roll center goes straight "
              "into the tires (geometric load transfer); only the arm from the roll "
              "center to the CG rolls the body.",
-        sweep_range=(20, 100, 20),
+        sweep_range=(10, 60, 10),
     ),
     ParamSpec(
         "rear_roll_centre", "rear roll center height", "roll", ("car", "rear_roll_centre"),
-        short="rear RC", unit="mm", scale=MM, decimals=0, minimum=-500, maximum=1000,
+        short="rear RC", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
         column="rear", row="roll center height",
         help="Above the ground. See the front roll center height.",
-        sweep_range=(20, 100, 20),
+        sweep_range=(10, 60, 10),
     ),
 ]
 
@@ -187,7 +187,7 @@ AERO = [
         "aero_balance", "aero balance (% front)", "aero", ("drive", "aero_balance"),
         short="aero balance", unit="%", scale=100, decimals=1, minimum=0, maximum=100,
         help="Front axle share of the downforce, split equally left / right.",
-        sweep_range=(35, 55, 5),
+        sweep_range=(42.5, 52.5, 2.5),
     ),
 ]
 
@@ -220,8 +220,8 @@ DRIVE = [
         "brake_bias", "brake bias (front)", "drive & tire", ("drive", "brake_bias"),
         short="brake bias", unit="%", scale=100, decimals=0, minimum=0, maximum=100,
         help="Front axle share of the brake torque (braking runs: negative tractive "
-             "force). Typical FSAE cars run about 60 to 70 % front.",
-        sweep_range=(50, 75, 5),
+             "force). The SR-18 balance bar adjusts about ±12.5 % around nominal.",
+        sweep_range=(65, 85, 5),
     ),
     ParamSpec(
         "drive_start", "drive start", "drive & tire", ("drive", "drive_start"),

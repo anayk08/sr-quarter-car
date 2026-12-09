@@ -24,6 +24,7 @@ from .fullcar import (
     LateralParams,
     LongitudinalParams,
     baseline_full_car_case,
+    half_car_baseline_full_car_case,
     full_car_matrices,
     full_car_modes,
     simulate_full_car,
@@ -38,7 +39,7 @@ __all__ = [
     "FullCarEvaluation", "FullCarMetrics", "SweepAxis", "run_sweep",
     "FullCarCase", "FullCarModel", "FullCarParams", "FullCarResult",
     "LateralParams", "LongitudinalParams",
-    "baseline_full_car_case", "evaluate_full_car",
+    "baseline_full_car_case", "half_car_baseline_full_car_case", "evaluate_full_car",
     "full_car_matrices", "full_car_modes",
     "simulate_full_car", "steady_state_cornering",
 ]

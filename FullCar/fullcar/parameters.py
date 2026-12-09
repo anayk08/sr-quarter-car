@@ -237,7 +237,7 @@ PARAMETERS = [
         "unsprung_mass", "unsprung mass", "corner mass", ("corner", "unsprung_mass"),
         unit="kg", decimals=2, positive=True, maximum=200,
         help="Wheel + tire + upright + hub + brake of this corner.",
-        sweep_range=(6, 12, 1),
+        sweep_range=(9, 15, 1),
     ),
 
     # --------------------------------------------------
@@ -248,13 +248,13 @@ PARAMETERS = [
         "motion_ratio", "motion ratio (spring/wheel)", "spring", ("corner", "motion_ratio"),
         short="motion ratio", unit="-", decimals=3, positive=True, maximum=5,
         help="Spring travel / wheel travel. Wheel rate = spring rate x MR^2.",
-        sweep_range=(0.55, 0.95, 0.10),
+        sweep_range=(0.75, 0.95, 0.05),
     ),
     ParamSpec(
         "spring_rate", "spring rate", "spring", ("corner", "spring_rate"),
         unit="N/mm", scale=0.001, decimals=1, positive=True,
         help="Rate of the coil spring itself.",
-        sweep_range=(70, 160, 15),
+        sweep_range=(55, 115, 10),
     ),
 
     # --------------------------------------------------
@@ -264,7 +264,7 @@ PARAMETERS = [
     ParamSpec(
         "tire_spring_rate", "tire spring rate", "tire", ("corner", "tire_spring_rate"),
         short="tire rate", unit="N/mm", scale=0.001, decimals=1, positive=True,
-        sweep_range=(70, 120, 10),
+        sweep_range=(70, 100, 5),
     ),
     ParamSpec(
         "tire_damping_ratio", "tire damping ratio", "tire", ("corner", "tire_damping_ratio"),
@@ -324,7 +324,7 @@ PARAMETERS = [
         ("corner", "static_ride_height"),
         short="ride height", unit="mm", scale=MM, decimals=1, positive=True,
         help="Chassis height at this corner, parked, with driver.",
-        sweep_range=(20, 50, 5),
+        sweep_range=(15, 40, 5),
     ),
     ParamSpec(
         "downforce", "downforce on this corner", "ride height & downforce",

@@ -350,14 +350,114 @@ class FullCarCase:
 # 3. THE TEAM BASELINE CAR
 # ---------------------------------------------------------------------------
 
-# Values not on any team sheet yet. Measure or design them, then put them here.
+# Values not in any design review yet. Measure or design them, then put them here.
 PLACEHOLDER_ROLL_INERTIA = 30.0      # kg*m^2, typical FSAE sprung-mass Ixx
-PLACEHOLDER_ROLL_CENTRE = 0.063      # m, SR-17 sheet: roll axis 0.227 m below a 0.290 m CG
+PLACEHOLDER_ROLL_CENTRE = 0.063      # m, SR-17 sheet (half car baseline only)
+
+IN = 0.0254                          # m per inch
+LB = 0.45359237                      # kg per lb
 
 
 def baseline_full_car_case():
     """
-    The team's SR-18 baseline, the same car as the half car's baseline
+    SR-18 as presented in the SR-18 design reviews (fall 2026). Source of
+    each value (deck, slide):
+
+        mass        641.9 lb with driver, 52.3 % front static
+                    (Brakes DDR s11 calculator; Inboard DDR s92)
+        unsprung    12.10 kg front, 12.35 kg rear per corner (in-hub)
+                    (Suspension PDR s29 / s81, "SR-18 estimate")
+        wheelbase   60.25 in; tracks 48 in F, 47 in R (Inboard DDR s6)
+        CG height   11.35 in (Brakes DDR s11, Inboard DDR s92: from the
+                    SR-16 CG, to be measured; the anti-dive FBD uses 11.9 in)
+        springs     458 lbf/in F, 515 lbf/in R, MR 0.90 F / 0.83 R
+                    (Inboard DDR s45 "baseline", s92)
+        tire        8 psi, tire spring rate 412 lbf/in (Inboard DDR s56),
+                    16 in R20 (radius 203.2 mm), mu 1.40 (half car sheet)
+        roll centre 1.079 in F, 1.842 in R (Inboard DDR s33)
+        ARB         sized here, not from a deck: rear bar 600 Nm/deg, no
+                    front bar gives the ARB DDR's 39 % nominal LLTD
+                    (s91, s107) with the hand-calc method (rigid tires).
+                    Replace with the ARB calculator's bar rates.
+        ride height 1 in to the undertray at static + driver; the
+                    undertray touching the ground is the limit
+                    (Inboard DDR s6, s44)
+        aero        ClA 4.01, CdA 1.38, CoNL 45.5 % F
+                    (Aero CDR s21, SR18_Baseline_V3_wpullrod, CFD at 35 mph)
+        drive       AWD, 30 / 70 torque split F / R (Inboard DDR s138,
+                    Suspension PDR s30 test plan)
+        brakes      75 % front bias (Brakes DDR s44 max load case; s137 of
+                    the Inboard DDR uses 77 %, s108 of the Brakes DDR 71 %)
+
+    Kept from the half car's baseline (not in the reviews): damping 4650
+    N*s/m per axle (linear), Iyy 250 kg*m^2, tire slip stiffness, the run
+    (75 m launch at 1200 N from a standstill). Not in any review yet: roll
+    inertia (placeholder, flagged in the README).
+    """
+
+    mass = 641.9 * LB
+    front_share = 0.523
+    unsprung = {"front": 12.10, "rear": 12.35}
+    wheelbase = 60.25 * IN
+
+    sprung_front = mass * front_share - 2 * unsprung["front"]
+    sprung_rear = mass * (1 - front_share) - 2 * unsprung["rear"]
+
+    def corner(sprung, axle, spring_rate, motion_ratio):
+        wheel_rate = spring_rate * LBF_IN_TO_N_M * motion_ratio**2
+        damping = 4650.0 / 2
+        ratio = damping / (2 * math.sqrt(wheel_rate * sprung))
+        return CornerParams(
+            sprung_mass=sprung,
+            unsprung_mass=unsprung[axle],
+            spring_rate=spring_rate * LBF_IN_TO_N_M,
+            motion_ratio=motion_ratio,
+            tire_spring_rate=412.0 * LBF_IN_TO_N_M,
+            tire_radius=8.0 * IN,
+            damper=DamperSettings(LSC_ratio=ratio, HSC_ratio=ratio, LSR_ratio=ratio, HSR_ratio=ratio),
+            static_ride_height=1.0 * IN,
+        )
+
+    front = corner(sprung_front / 2, "front", 458.0, 0.90)
+    rear = corner(sprung_rear / 2, "rear", 515.0, 0.83)
+
+    car = FullCarParams(
+        front_left=front, front_right=front, rear_left=rear, rear_right=rear,
+        wheelbase=wheelbase,
+        front_track=48.0 * IN,
+        rear_track=47.0 * IN,
+        pitch_inertia=250.0,
+        roll_inertia=PLACEHOLDER_ROLL_INERTIA,
+        front_arb=0.0,
+        rear_arb=600.0 * 180 / math.pi,
+        front_roll_centre=1.079 * IN,
+        rear_roll_centre=1.842 * IN,
+    )
+
+    drive = LongitudinalParams(
+        cg_height=11.35 * IN,
+        mode="tractive force",
+        tractive_force=1200.0,
+        initial_speed=0.0,
+        run_time=7.0,
+        lift_area=4.01,
+        drag_area=1.38,
+        aero_balance=0.455,
+        drive_split=0.30,
+        brake_bias=0.75,
+        peak_mu=1.40,
+        slip_stiffness=1.40 * 10.0 * 1.90,
+    )
+
+    return FullCarCase(car=car, limits=DesignLimits(min_ride_height=0.0), drive=drive)
+
+
+def half_car_baseline_full_car_case():
+    """
+    The HALF CAR's baseline car (the earlier SR-18 setup sheet), with both
+    sides. Kept so the full car can be checked against the half car
+    (verify_fullcar.py, check 2), which needs the same car in both. Not the
+    current SR-18: that is baseline_full_car_case(). This is the half car's baseline
     (baseline_half_car_case) with both sides:
 
         sprung mass 241.6 kg, CG a = 0.730 m behind the front axle

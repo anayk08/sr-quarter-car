@@ -241,40 +241,56 @@ wheels would hit the bump at 0.29 s, not 0.6 s. The example here uses 5 m/s.
 
 ## The baseline car
 
-`baseline_full_car_case()` is the half car's SR-18 baseline (the team setup
-sheet) with both sides, plus the SR18 Damper Calculator's tracks:
+`baseline_full_car_case()` is SR-18 as presented in the SR-18 design reviews
+(Suspension Overall PDR, Suspension Inboard DDR, Brakes DDR, Aero Overall
+CDR). The docstring gives the deck and slide for every value.
 
-| | |
-|---|---|
-| sprung mass | 241.6 kg, CG 0.730 m behind the front axle, 0.303 m high |
-| unsprung | 18.0 kg per corner |
-| wheel rates, motion ratio | 205 / 250 lbf/in, 0.740 / 0.790 |
-| damping | 4650 N s/m per axle (linear) |
-| tracks | 48 in front, 47 in rear |
-| pitch inertia Iyy | 250 kg m^2 |
-| aero | ClA 4.86, CdA 1.71, 46 % front |
-| tire | mu 1.40, slip stiffness mu B C (Pacejka B = 10, C = 1.9) |
-
-**Placeholders (not on any team sheet yet, measure / design and update):**
-
-| Value | Placeholder | Where it came from |
+| | | source |
 |---|---|---|
-| roll inertia Ixx | 30 kg m^2 | typical FSAE sprung-mass value |
-| roll-centre heights | 63 mm front and rear | SR-17 sheet: roll axis 0.227 m below a 0.290 m CG |
-| antiroll bars | none | not on the sheets (springs alone give 0.89 deg/g) |
+| mass | 641.9 lb with driver, 52.3 % front | Brakes DDR calculator, Inboard DDR (ARB) |
+| unsprung | 12.10 kg front, 12.35 kg rear, per corner (in-hub) | Suspension PDR, SR-18 estimate |
+| wheelbase, tracks | 60.25 in; 48 in front, 47 in rear | Inboard DDR goals |
+| CG height | 11.35 in (from the SR-16 CG, to be measured) | Brakes DDR, Inboard DDR (ARB) |
+| springs, motion ratio | 458 / 515 lbf/in, 0.90 / 0.83 | Inboard DDR (SSB baseline, ARB) |
+| tire | 8 psi: 412 lbf/in; 16 in R20; mu 1.40 | Inboard DDR (SSB); half car sheet |
+| roll center heights | 1.079 in front, 1.842 in rear | Inboard DDR (kinematics) |
+| ARB | rear 600 Nm/deg, no front bar (see below) | sized for the ARB's 39 % nominal LLTD |
+| ride height | 1 in to the undertray, static + driver; limit 0 (scrape) | Inboard DDR |
+| aero | ClA 4.01, CdA 1.38, CoNL 45.5 % front | Aero CDR, SR18_Baseline_V3_wpullrod |
+| drive | AWD, 30 / 70 torque split | Inboard DDR anti-squat FBD, PDR test plan |
+| brake bias | 75 % front | Brakes DDR FEA load case (others use 71 and 77 %) |
 
-With these, the baseline gives pitch 2.5 Hz, bounce 3.4 Hz, roll 5.5 Hz,
-wheel hop / tramp 13-14 Hz.
+Kept from the half car's baseline (not in the reviews): damping 4650 N s/m
+per axle (linear), pitch inertia Iyy 250 kg m^2, tire slip stiffness, and the
+launch run (75 m at 1200 N from rest).
+
+**Not from a deck (replace when the numbers exist):**
+
+| Value | Used | Why |
+|---|---|---|
+| ARB rates | rear 600 Nm/deg, front 0 | No bar rate in the decks. 600 rear gives the ARB DDR's 39 % LLTD with rigid tires (the hand-calc method). Put in the ARB calculator's rates. |
+| roll inertia Ixx | 30 kg m^2 | typical FSAE sprung-mass value |
+
+The half car's older baseline (241.6 kg sprung, 205 / 250 lbf/in wheel
+rates, ClA 4.86) is still in the code as `half_car_baseline_full_car_case()`,
+because verify_fullcar.py compares the full car with the half car on the same car.
+
+With the SR-18 values: pitch 2.8 Hz, bounce 3.7 Hz (the SSB slide gives
+3.73 Hz ride at 8 psi), roll 6.3 Hz, wheel hop 17 Hz. Ride rate 195 / 191 lbf/in
+(SSB minimum 182). Roll gradient 0.66 deg/g: 1.40 deg at 2.14 g, inside the
+1.6 deg limit.
 
 **Things the runs show (worth a look, not model errors):**
 
-- The **baseline launch fails** min ride height (72 mm against 75 mm) and
-  tire air time: at about 1 s the slow, launching car reaches the default
-  12.7 mm road bump and the wheels hop off it. The half car gives exactly
-  the same result for the same run (checked), so it comes from the baseline
-  case, not the full car.
-- A steady 1.5 g corner takes the outside ride height to 63 mm, below the
-  75 mm limit, with springs only.
+- **LLTD is 44.5 % front, not 39 %.** The model puts the tires (412 lbf/in at
+  8 psi) in series with the springs and bar. Soft tires pull the split back
+  towards 50 %. With rigid tires the same bars give 39 %. The ARB DDR saw the
+  same thing ("couldn't reach 36 % LLTD with rear compliance estimates").
+- The **baseline launch** lifts the front tires off the default 12.7 mm road
+  bump for about 10 ms (tire air time limit 0). The half car's baseline did
+  the same.
+- Ideal brake bias at the grip limit (mu 1.4, 11.35 in CG) is about 79 %
+  front by hand calculation. That agrees with the 75-77 % in the decks.
 
 ## Assumptions and limits
 
@@ -287,7 +303,8 @@ wheel hop / tramp 13-14 Hz.
 - The roll centres are fixed points (no jacking from roll centre migration).
 - The longitudinal side as in the half car, except that the drive torque
   split and brake bias are inputs (the half car splits equally): simplified tire (one mu, one slip stiffness, no load sensitivity),
-  fixed aero coefficients, no anti-squat / anti-dive geometry.
+  fixed aero coefficients, no anti-squat / anti-dive geometry (the DDR's
+  26 % anti-squat, 20 % anti-dive are not modelled).
 - Everything the quarter car assumes about each corner: linear spring, no
   bump stops, point-contact tire (rigid-wheel path for holes).
 

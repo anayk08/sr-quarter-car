@@ -22,7 +22,7 @@ from quartercar.model import simulate
 
 from fullcar import (
     FLAT, SHORT, FullCarCase, FullCarParams, LateralParams, LongitudinalParams,
-    baseline_full_car_case, evaluate_full_car, full_car_matrices, full_car_modes,
+    baseline_full_car_case, half_car_baseline_full_car_case, evaluate_full_car, full_car_matrices, full_car_modes,
     simulate_full_car, steady_state_cornering,
 )
 from fullcar import textbook
@@ -136,7 +136,7 @@ def check_half_car(path):
         return
 
     half = halfcar.baseline_half_car_case()
-    full = baseline_full_car_case()
+    full = half_car_baseline_full_car_case()      # the same car as the half car's baseline
 
     sim_h = replace(half.sim, **TIGHT)
     sim_f = replace(full.sim, **TIGHT)

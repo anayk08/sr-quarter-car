@@ -46,10 +46,11 @@ def scenario(name, args):
         return base, "75 m launch from rest, 1200 N (team baseline)"
 
     if name == "brake":
-        drive = replace(base.drive, tractive_force=-args.force, initial_speed=args.speed * KPH_TO_M_S,
-                        run_time=6.0, brake_bias=args.bias / 100)
-        return replace(base, drive=drive), (f"braking {args.force:.0f} N from {args.speed:.0f} km/h, "
-                                            f"brake bias {args.bias:.0f} % front")
+        bias = base.drive.brake_bias if args.bias is None else args.bias / 100
+        drive = replace(base.drive, tractive_force=-abs(args.force), initial_speed=args.speed * KPH_TO_M_S,
+                        run_time=6.0, brake_bias=bias)
+        return replace(base, drive=drive), (f"braking {abs(args.force):.0f} N from {args.speed:.0f} km/h, "
+                                            f"brake bias {bias * 100:.0f} % front")
 
     if name == "bump":
         case = ride(base, args.speed)
@@ -149,8 +150,8 @@ def main():
     parser.add_argument("--speed", type=float, default=50.0, help="km/h (ride, corner and brake scenarios)")
     parser.add_argument("--g", type=float, default=1.5, help="lateral acceleration, g (corner)")
     parser.add_argument("--force", type=float, default=3000.0, help="braking force, N whole car (brake)")
-    parser.add_argument("--bias", type=float, default=50.0,
-                        help="brake bias, %% front (brake)")
+    parser.add_argument("--bias", type=float, default=None,
+                        help="brake bias, %% front (brake; default the baseline's 75)")
     parser.add_argument("--plot", help="PNG to save (default fullcar_<scenario>.png)")
     parser.add_argument("--units", choices=units.SYSTEMS, default=None,
                         help="units of the app and the saved plot (app default imperial; "
