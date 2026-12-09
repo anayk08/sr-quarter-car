@@ -1,0 +1,256 @@
+# SR-18 Full Car model
+
+The whole car: four quarter-car corners under one body that **bounces,
+pitches and rolls**, moving forward. It is the half car with both sides, so
+it keeps everything the half car does (pitch, aero, launch, braking, wheel
+slip) and adds **roll, antiroll bars, roll centres, one-sided bumps and a
+cornering load** (lateral load transfer, roll gradient, LLTD).
+
+It is a working model, not an app. Run a scenario, get a results table and
+a plot. Every equation is in this file and in `fullcar/fullcar.py`, and
+`verify_fullcar.py` checks the model against the quarter car, the half car,
+the textbook (Jazar & Marzbani, *Vehicle Vibrations*, ch. 12) and hand
+calculations.
+
+Built the same way as the half car: `quartercar/` is the quarter-car package
+the half car ships with, **unmodified**, and every corner of the full car is
+one of its corners (spring, 4-way damper, lift-off tire, road). The full
+car's own code is in `fullcar/`.
+
+## Setup
+
+Python 3.9 or newer.
+
+```
+pip install -r requirements.txt
+python run_fullcar.py              # lists the scenarios
+python run_fullcar.py launch       # runs one: prints results, saves fullcar_launch.png
+python verify_fullcar.py           # model checks
+```
+
+## Scenarios
+
+| Command | What it runs |
+|---|---|
+| `python run_fullcar.py launch` | team baseline: 75 m launch from rest at 1200 N (pitch, squat, slip, aero) |
+| `python run_fullcar.py brake --speed 50 --force 3000` | braking: dive, load transfer to the front |
+| `python run_fullcar.py bump --speed 50` | 12.7 mm bump under all four wheels (bounce + pitch) |
+| `python run_fullcar.py one-side-bump` | the same bump under the left wheels only (roll, pitch, warp) |
+| `python run_fullcar.py ditch` | 20 mm sharp-edged hole under all wheels |
+| `python run_fullcar.py corner --g 1.5` | steady left turn: roll, roll gradient, lateral load transfer, LLTD |
+| `python run_fullcar.py modes` | the 7 natural frequencies and damping ratios |
+| `python run_fullcar.py textbook` | recomputes the textbook chapter's Examples 171-174 |
+
+Each run prints every corner against the design limits (the quarter car's
+limits, checked on all four corners), then PASS or the failed limits, and
+saves a 3 x 3 plot. Example (corner):
+
+```
+                                  FL        FR        RL        RR       limit
+compression travel               3.4      12.7       3.6      12.2     25.4 mm
+min ride height                 77.7      63.3      77.0      63.0     75.0 mm
+...
+roll 1.34 deg (0.89 deg/g), lateral load transfer front 429 N, rear 464 N, LLTD 48.0 % front
+   hand calculation: roll 1.34 deg, front 429 N, rear 464 N, LLTD 48.0 %
+FAIL: FR min ride height, RR min ride height
+```
+
+To change the car, edit `baseline_full_car_case()` in `fullcar/fullcar.py`,
+or build a case in your own script:
+
+```python
+from dataclasses import replace
+from fullcar import baseline_full_car_case, evaluate_full_car, LateralParams
+
+case = baseline_full_car_case()
+case = replace(case, car=replace(case.car, front_arb=8000.0))          # N*m/rad
+case = replace(case, lateral=LateralParams(acceleration=1.5 * 9.81))   # m/s^2
+result = evaluate_full_car(case)
+print(result.passed, result.failed, result.lltd)
+```
+
+## Model
+
+**Coordinates.** Body bounce `z`, roll `phi` and pitch `theta` at the CG,
+four wheel hops `zu1..zu4`, plus the half car's speed and wheel spins.
+Wheels are numbered as in the textbook: **1 FL, 2 FR, 3 RL, 4 RR**.
+20 states:
+
+```
+y = [x, v, z, vz, phi, p, theta, q, zu1, vu1, zu2, vu2, zu3, vu3, zu4, vu4, w1, w2, w3, w4]
+```
+
+**Signs.** Same as the quarter and half car: z up, measured from the parked
+static equilibrium (gravity drops out), suspension travel `zs - zu` (+ =
+rebound). `theta` + = nose up, `phi` + = left side up. Lateral acceleration
+`a_y` + = the car accelerates to its left (a left turn; the right tires gain
+load).
+
+**Geometry.** Corner `i` is at `x_i` (+a front, -b rear) and `y_i` (+ left)
+from the CG, so the body there moves
+
+```
+zs_i = z + x_i theta + y_i phi
+```
+
+The CG is where every corner carries its own sprung mass:
+`a = L ms_rear / ms` and, on each axle, `y_left = t ms_right / ms_axle`.
+The corner preloads then balance the body's weight exactly, as in the
+quarter and half car (and as the textbook places the CG with b1..b4).
+
+**Forces at corner i** (+ = pulls the body down, pushes the wheel up):
+
+```
+F_i     = spring_i + damper_i + arb_i            spring = wheel_rate (zs_i - zu_i)
+                                                 damper = the quarter car's 4-way damper
+arb     antiroll bar, roll stiffness K_arb (N m/rad at the wheels):
+          arb_L = K_arb / t^2 (d_L - d_R),  arb_R = -arb_L,  d = zs - zu
+          (a pure roll phi gives a moment K_arb phi)
+DF_i    downforce on the body: front beta DF / 2 per wheel, rear (1 - beta) DF / 2
+G_i     roll-centre (geometric) load transfer, straight into the wheels:
+          m_axle a_y h_rc / t per axle, + on the inner wheel, - on the outer
+tire_i  the quarter car's lift-off tire: static load - contact force
+```
+
+**Equations of motion:**
+
+```
+m   v'          = sum Fx_i - D                        (m = whole car)
+ms  z''         = - sum (F_i + DF_i)
+Iyy theta''     = - sum x_i (F_i + DF_i) + M_long
+Ixx phi''       = - sum y_i (F_i + DF_i) + M_lat
+mu_i zu_i''     =   F_i - tire_i + G_i
+I_w omega_i'    =   T_i - Fx_i R_i
+
+M_long = (ms v' + D) (h - R)                           (the half car's pitch moment)
+M_lat  = a_y (ms h - ms_f h_rc,f - ms_r h_rc,r)        (body inertia about the roll axis)
+```
+
+**Longitudinal** (the half car's, per wheel): slip
+`kappa_i = (omega_i R - v) / max(|v|, 1 m/s)`, tire force
+`Fx = mu Fz tanh(C_kappa kappa / mu)` with `Fz` the corner's tire load, so
+load transfer and bumps change the grip; drive torque `F_drive R / 4` on
+every wheel; drag `0.5 rho CdA v^2`, downforce `0.5 rho ClA v^2`. Drive
+modes "hold speed" (the drive cancels the drag) and "tractive force"
+(constant force, negative = braking).
+
+**Lateral** (`LateralParams`): a lateral acceleration ramped in from a start
+time. This is a ride and load-transfer input: it gives roll, roll gradient
+and the lateral load transfer of each axle. It is not a handling model:
+there is no yaw, steering or slip angle (that is the bicycle model).
+
+**Linear model.** `full_car_matrices(car)` gives `[m]`, `[k]`, `[c]` of the
+7-DOF ride model, `q = [z, phi, theta, zu1, zu2, zu3, zu4]`, built corner by
+corner (`k_i a_i a_i^T`, `a_i = d(zs_i - zu_i)/dq`). `full_car_modes(car)`
+gives the 7 modes, named bounce / pitch / roll and front / rear hop
+(wheels together) or tramp (wheels opposite).
+
+**Steady cornering by hand** (`steady_state_cornering`). Per axle,
+suspension roll stiffness `Ks = k_wheel t^2 / 2 + K_arb`, tire
+`Kt = k_tire t^2 / 2`, axle roll `psi`:
+
+```
+body   M_lat = sum Ks (phi - psi)
+axle   Kt psi = Ks (phi - psi) + G t
+=>     phi = (M_lat + sum Ks G t / (Ks + Kt)) / sum Ks Kt / (Ks + Kt)
+load transfer of an axle = Kt psi / t   (elastic Ks (phi - psi) / t + geometric G)
+LLTD = front / (front + rear)
+```
+
+**Solver.** The half car's scheme: LSODA, the run is split wherever any of
+the four tires reaches a corner of its road, at the drive start and at the
+lateral ramp, so the solver can never step over a road feature.
+
+### The textbook model
+
+`fullcar/textbook.py` is chapter 12 of Jazar & Marzbani typed in term by
+term: the matrices (12.20)-(12.31) with antiroll and antipitch bars, natural
+frequencies (12.55)-(12.64), and Examples 171-174. Our `full_car_matrices`
+gives exactly the chapter's `[m]`, `[k]` and `[c]` for the same car (its
+pitch is + nose down, ours + nose up; nothing else differs).
+
+One thing found while checking it: **Example 173 prints v = 10 m/s, but its
+figures were made at 5 m/s.** At 5 m/s every peak and its time matches Figs
+12.8-12.10 (x2 0.114 m at 0.05 s, x4 0.108 m at 0.63 s); at 10 m/s the rear
+wheels would hit the bump at 0.29 s, not 0.6 s. The example here uses 5 m/s.
+
+## Checks (`python verify_fullcar.py`)
+
+| Check | Result |
+|---|---|
+| Car the same left and right, same road, independent inertias = four quarter cars | 7e-8 of peak |
+| Same road both sides = two half cars (needs `--halfcar PATH/TO/HalfCar`): launch, braking, hold speed with aero | 2e-8 of peak |
+| Chapter's matrices: Example 174 natural frequencies, and with Iy = 2500 | within the book's 3 decimals |
+| Our `[m]`, `[k]`, `[c]` = the chapter's (also with antiroll bars) | 2e-16 |
+| Examples 171 and 173: peaks of Figs 12.4 and 12.8 | match |
+| Nonlinear full car with the book's car = the chapter's linear model, bump under the right wheels only | 4e-9 of peak |
+| Steady cornering +1.5 g and -1.0 g with bars and roll centres = hand calculation | 2e-10 |
+| Load-transfer moment = ms a_y h; bar adds exactly K_arb | exact |
+
+## The baseline car
+
+`baseline_full_car_case()` is the half car's SR-18 baseline (the team setup
+sheet) with both sides, plus the SR18 Damper Calculator's tracks:
+
+| | |
+|---|---|
+| sprung mass | 241.6 kg, CG 0.730 m behind the front axle, 0.303 m high |
+| unsprung | 18.0 kg per corner |
+| wheel rates, motion ratio | 205 / 250 lbf/in, 0.740 / 0.790 |
+| damping | 4650 N s/m per axle (linear) |
+| tracks | 48 in front, 47 in rear |
+| pitch inertia Iyy | 250 kg m^2 |
+| aero | ClA 4.86, CdA 1.71, 46 % front |
+| tire | mu 1.40, slip stiffness mu B C (Pacejka B = 10, C = 1.9) |
+
+**Placeholders (not on any team sheet yet, measure / design and update):**
+
+| Value | Placeholder | Where it came from |
+|---|---|---|
+| roll inertia Ixx | 30 kg m^2 | typical FSAE sprung-mass value |
+| roll-centre heights | 63 mm front and rear | SR-17 sheet: roll axis 0.227 m below a 0.290 m CG |
+| antiroll bars | none | not on the sheets (springs alone give 0.89 deg/g) |
+
+With these, the baseline gives pitch 2.5 Hz, bounce 3.4 Hz, roll 5.5 Hz,
+wheel hop / tramp 13-14 Hz.
+
+**Things the runs show (worth a look, not model errors):**
+
+- The **baseline launch fails** min ride height (72 mm against 75 mm) and
+  tire air time: at about 1 s the slow, launching car reaches the default
+  12.7 mm road bump and the wheels hop off it. The half car gives exactly
+  the same result for the same run (checked), so it comes from the baseline
+  case, not the full car.
+- A steady 1.5 g corner takes the outside ride height to 63 mm, below the
+  75 mm limit, with springs only.
+
+## Assumptions and limits
+
+- Rigid body: no chassis torsion (warp is resisted only by the springs).
+- Small angles. No product of inertia Ixy: unequal left / right corner
+  masses give a CG off the centreline but no Ixy coupling (the textbook's
+  model has none either).
+- Lateral load as an input, not from steering: no yaw, sideslip or tire
+  slip angles; the unsprung masses' own lateral load transfer is neglected.
+- The roll centres are fixed points (no jacking from roll centre migration).
+- Everything the half car assumes about the longitudinal side: equal drive
+  split, simplified tire (one mu, one slip stiffness, no load sensitivity),
+  fixed aero coefficients, no anti-squat / anti-dive geometry.
+- Everything the quarter car assumes about each corner: linear spring, no
+  bump stops, point-contact tire (rigid-wheel path for holes).
+
+## Files
+
+```
+run_fullcar.py          run one scenario: results table + plot
+verify_fullcar.py       model checks (quarter car, half car, textbook, hand calcs)
+requirements.txt
+fullcar/
+  fullcar.py            the model: parameters, equations of motion, simulation,
+                        linear matrices and modes, steady-cornering hand calc,
+                        team baseline
+  fullcar_metrics.py    key numbers and pass / fail of a run (all four corners)
+  fullcar_plotting.py   matplotlib figures (saved as PNG)
+  textbook.py           Jazar & Marzbani ch. 12, equation by equation
+quartercar/             the quarter-car package the half car ships with, unmodified
+```
