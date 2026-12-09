@@ -49,6 +49,7 @@ from quartercar.config import GRAVITY
 from quartercar.constraints import ConstraintCheck, check_constraints, is_feasible, total_violation
 from quartercar.metrics import Metrics, RankMetric, compute_metrics
 
+from . import units
 from .fullcar import SHORT, simulate_full_car
 
 
@@ -261,6 +262,21 @@ class FullCarRankMetric(RankMetric):
     """
 
     missing: str = "-"
+
+    def __getattribute__(self, name):
+        """unit, scale and decimals follow the unit system (units.py)."""
+
+        if name in ("unit", "scale", "decimals"):
+            raw = object.__getattribute__(self, name)
+            metric_unit = object.__getattribute__(self, "unit")
+
+            if name == "unit":
+                return units.label(metric_unit)
+            if name == "scale":
+                return raw * units.factor(metric_unit)
+            return units.decimals(metric_unit, raw)
+
+        return object.__getattribute__(self, name)
 
     def format(self, metrics):
 

@@ -41,7 +41,9 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.patches import Arc, Circle, Rectangle
 
-from quartercar.config import GRAVITY, LBF_IN_TO_N_M
+from quartercar.config import GRAVITY
+
+from . import units
 from quartercar.damper import build_damper
 
 from .fullcar import SHORT
@@ -79,8 +81,6 @@ def _corner_colors(palette):
 def _rear_corner(ax, x, corner, name, palette, bump):
     """One rear corner seen from behind: tire on the road, wheel, spring and damper."""
 
-    lbf_in = 1 / LBF_IN_TO_N_M
-
     # Road under this wheel: a bump if the road feature is under this side
     road_y = GROUND + (0.35 if bump else 0.0)
     if bump:
@@ -96,7 +96,7 @@ def _rear_corner(ax, x, corner, name, palette, bump):
     # Wheel (unsprung mass)
     ax.add_patch(Rectangle((x - 0.9, 6.6), 1.8, 1.2, facecolor=palette.surface,
                            edgecolor=palette.rear, linewidth=1.6, zorder=3))
-    ax.text(x, 7.2, f"{corner.unsprung_mass:.0f} kg", ha="center", va="center",
+    ax.text(x, 7.2, units.show(corner.unsprung_mass, "kg", 1), ha="center", va="center",
             fontsize=7.5, color=palette.ink, zorder=4)
 
     # Suspension spring + damper up to the body
@@ -107,8 +107,8 @@ def _rear_corner(ax, x, corner, name, palette, bump):
     align = "right" if outboard < 0 else "left"
     for y, text in (
         (9.25, name),
-        (8.6, f"{corner.wheel_rate * lbf_in:.0f} lbf/in"),
-        (6.0, f"tire {corner.tire_spring_rate * lbf_in:.0f}"),
+        (8.6, units.show(corner.wheel_rate, "N/mm", 1)),
+        (6.0, f"tire {units.show(corner.tire_spring_rate, 'N/mm', 1, unit=False)}"),
     ):
         ax.text(x + outboard * 1.0, y, text, fontsize=7, ha=align, va="center",
                 color=palette.ink_secondary)
@@ -136,9 +136,9 @@ def _top_view(ax, case, palette):
 
         track = car.front_track if axle == "front" else car.rear_track
         bar = car.front_arb if axle == "front" else car.rear_arb
-        note = f"{axle} track {track * 1000:.0f} mm"
+        note = f"{axle} track {units.show(track, 'mm')}"
         if bar > 0:
-            note += f", bar {bar * math.pi / 180:.0f} Nm/deg"
+            note += f", bar {units.show(bar, 'Nm/deg')}"
         ax.text(5.0, pl[1] + (0.42 if axle == "front" else -0.42), note, fontsize=7,
                 ha="center", va="bottom" if axle == "front" else "top",
                 color=palette.ink_secondary)
@@ -155,7 +155,8 @@ def _top_view(ax, case, palette):
     cg = to_plot(0.0, 0.0)
     ax.plot([cg[0]], [cg[1]], "o", markersize=6, markerfacecolor=palette.surface,
             markeredgecolor=palette.ink, markeredgewidth=1.2, zorder=5)
-    ax.text(cg[0] + 0.25, cg[1], f"CG  a {car.cg_to_front:.3f} / b {car.cg_to_rear:.3f} m",
+    ax.text(cg[0] + 0.25, cg[1], (f"CG  a {units.show(car.cg_to_front, 'mm', unit=False)} / "
+                                      f"b {units.show(car.cg_to_rear, 'mm')}"),
             fontsize=7, ha="left", va="center", color=palette.ink_secondary)
 
     # Direction of travel
@@ -172,7 +173,8 @@ def drive_note(case):
 
     if drive.mode == "tractive force":
         verb = "drive" if drive.tractive_force >= 0 else "brake"
-        mode = f"{verb} {abs(drive.tractive_force):.0f} N"
+        share = drive.drive_split if drive.tractive_force >= 0 else drive.brake_bias
+        mode = f"{verb} {units.show(abs(drive.tractive_force), 'N')} ({share * 100:.0f} % F)"
     else:
         mode = "hold speed"
 
@@ -180,7 +182,8 @@ def drive_note(case):
     if abs(ay) > 1e-9:
         mode += f" · {abs(ay) / GRAVITY:.2f} g {'left' if ay > 0 else 'right'} turn"
 
-    return f"{mode} · ClA {drive.lift_area:.1f} · CdA {drive.drag_area:.1f}"
+    return (f"{mode} · ClA {units.show(drive.lift_area, 'm²', 1)} · "
+            f"CdA {units.show(drive.drag_area, 'm²', 1)}")
 
 
 def draw_full_car(ax, case, road, palette=GREEN_PLOT):
@@ -209,10 +212,12 @@ def draw_full_car(ax, case, road, palette=GREEN_PLOT):
                            edgecolor=palette.body, linewidth=1.8, zorder=3))
     ax.annotate("body", xy=(3.2, 10.65), xytext=(0, 4), textcoords="offset points",
                 ha="center", va="bottom", fontsize=7.5, color=palette.ink_secondary, zorder=4)
-    ax.annotate(f"{car.sprung_mass:.1f} kg", xy=(3.2, 10.65), xytext=(0, 2),
+    ax.annotate(units.show(car.sprung_mass, "kg", 1), xy=(3.2, 10.65), xytext=(0, 2),
                 textcoords="offset points", ha="center", va="top", fontsize=9,
                 color=palette.ink, zorder=4)
-    ax.text(7.0, 10.65, f"Ixx {car.Ixx:.0f}  Iyy {car.Iyy:.0f}\nkg·m²", fontsize=7,
+    ax.text(7.0, 10.65, (f"Ixx {units.show(car.Ixx, 'kg·m²', unit=False)}  "
+                            f"Iyy {units.show(car.Iyy, 'kg·m²', unit=False)}\n{units.label('kg·m²')}"),
+            fontsize=7,
             ha="center", va="center", color=palette.ink_secondary, zorder=4)
 
     # CG marker, roll arrow, CG height and roll centre (not to scale)
@@ -228,18 +233,18 @@ def draw_full_car(ax, case, road, palette=GREEN_PLOT):
 
     ax.plot([cg_x, cg_x], [GROUND, 11.25], color=palette.ink_muted, linewidth=0.8,
             linestyle=(0, (2, 2)), zorder=2)
-    ax.text(cg_x + 0.15, 8.6, f"h {case.drive.cg_height * 1000:.0f} mm", fontsize=7,
+    ax.text(cg_x + 0.15, 8.6, f"h {units.show(case.drive.cg_height, 'mm')}", fontsize=7,
             ha="left", va="center", color=palette.ink_secondary, rotation=90)
 
     rc_y = GROUND + 0.9
     ax.add_patch(Circle((cg_x, rc_y), 0.12, facecolor=palette.ink, edgecolor="none", zorder=4))
-    ax.text(cg_x + 0.25, rc_y, f"RC {car.rear_roll_centre * 1000:.0f} mm", fontsize=7,
+    ax.text(cg_x + 0.25, rc_y, f"RC {units.show(car.rear_roll_centre, 'mm')}", fontsize=7,
             ha="left", va="center", color=palette.ink_secondary)
 
     if car.rear_arb > 0:
         ax.plot([LEFT_X + 0.9, RIGHT_X - 0.9], [7.5, 7.5], color=palette.ink_secondary,
                 linewidth=1.6, zorder=2)
-        ax.text(6.6, 7.65, "antiroll bar", fontsize=7, ha="center", va="bottom",
+        ax.text(6.6, 7.65, "anti-roll bar", fontsize=7, ha="center", va="bottom",
                 color=palette.ink_secondary)
 
     # Cornering: the body is thrown to the outside of the turn
@@ -256,7 +261,7 @@ def draw_full_car(ax, case, road, palette=GREEN_PLOT):
             "right side": "right wheels only"}.get(case.bump_side, case.bump_side)
     ax.text(5.0, 13.75, f"the car from behind  |  road under {side}", ha="center",
             va="center", fontsize=9, color=palette.ink)
-    ax.text(5.0, 4.3, drive_note(case), fontsize=7, color=palette.ink_muted, ha="center",
+    ax.text(5.0, 4.6, drive_note(case), fontsize=7, color=palette.ink_muted, ha="center",
             va="center")
 
 
@@ -292,7 +297,6 @@ COMPACT = {
     "lines.linewidth": 1.3,
 }
 
-KMH = 3.6
 RIGHT_PART = 0.7        # share of the x axis after which a label goes left of its dot
 MARK_SIZE = 7.0
 
@@ -436,15 +440,15 @@ def plot_full_car_response(fig, evaluation, palette=GREEN_PLOT):
 def _plot_body(ax, result, palette):
 
     time = result.time
-    road = result.corners[0].road_displacement * 1000
-    heave = result.heave * 1000
+    road = units.value(result.corners[0].road_displacement, "mm")
+    heave = units.value(result.heave, "mm")
     pitch = np.degrees(result.pitch)
     roll = np.degrees(result.roll)
 
     ax.fill_between(time, road, 0, color=palette.road_fill, linewidth=0)
     ax.plot(time, road, color=palette.road, linewidth=1.1, label="road FL")
     ax.plot(time, heave, color=palette.body, label="heave")
-    ax.set_title("body heave (mm), pitch + roll (deg)")
+    ax.set_title(f"body heave ({units.label('mm')}), pitch + roll (deg)")
 
     angle_ax = ax.twinx()
     angle_ax.grid(False)
@@ -483,25 +487,27 @@ def _plot_travel(ax, evaluation, palette):
     limits = evaluation.case.limits
     passed = _passed(evaluation)
 
-    travels = [corner.suspension_travel * 1000 for corner in result.corners]
+    mm = units.scale("mm")
+    travels = [corner.suspension_travel * mm for corner in result.corners]
 
     k, i = _worst(travels, "min")
     left = _in_right_part(ax, time[i])
 
     ax.axhline(0, color=palette.axis, linewidth=0.8)
-    _limit(ax, limits.max_rebound * 1000, "rebound limit", palette, label_below=True, left=left)
-    _limit(ax, -limits.max_compression * 1000, "compression limit", palette, left=left)
+    _limit(ax, limits.max_rebound * mm, "rebound limit", palette, label_below=True, left=left)
+    _limit(ax, -limits.max_compression * mm, "compression limit", palette, left=left)
 
     _corner_lines(ax, time, travels, palette)
 
-    low = min(-limits.max_compression * 1000, min(t.min() for t in travels))
-    high = max(limits.max_rebound * 1000, max(t.max() for t in travels))
+    low = min(-limits.max_compression * mm, min(t.min() for t in travels))
+    high = max(limits.max_rebound * mm, max(t.max() for t in travels))
     ax.set_ylim(*_with_headroom(low, high, top=0.18))
-    ax.set_title("suspension travel (mm, + = rebound)")
+    ax.set_title(f"suspension travel ({units.label('mm')}, + = rebound)")
     _corner_legend(ax)
 
     name = SHORT[k]
-    _mark(ax, time[i], travels[k][i], f"{name} {-travels[k][i]:.1f} mm",
+    _mark(ax, time[i], travels[k][i],
+          f"{name} {units.show(-travels[k][i] / mm, 'mm', 1)}",
           not passed(f"{name}_compression"), palette)
 
 
@@ -546,22 +552,23 @@ def _plot_ride_height(ax, evaluation, palette):
     time = result.time
     passed = _passed(evaluation)
 
-    floor = evaluation.case.limits.min_ride_height * 1000
-    heights = [corner.ride_height * 1000 for corner in result.corners]
+    mm = units.scale("mm")
+    floor = evaluation.case.limits.min_ride_height * mm
+    heights = [corner.ride_height * mm for corner in result.corners]
 
     k, i = _worst(heights, "min")
 
-    _limit(ax, floor, f"min {floor:.1f} mm", palette, left=_in_right_part(ax, time[i]))
+    _limit(ax, floor, f"min {units.show(floor / mm, 'mm', 1)}", palette, left=_in_right_part(ax, time[i]))
     _corner_lines(ax, time, heights, palette)
 
     low = min(floor, min(h.min() for h in heights))
     high = max(floor, max(h.max() for h in heights))
-    ax.set_ylim(*_with_headroom(low - 2, high, top=0.25, below=0.0))
-    ax.set_title("ride height at each corner (mm)")
+    ax.set_ylim(*_with_headroom(low - 0.002 * mm, high, top=0.25, below=0.0))
+    ax.set_title(f"ride height at each corner ({units.label('mm')})")
     _corner_legend(ax)
 
     name = SHORT[k]
-    _mark(ax, time[i], heights[k][i], f"{name} {heights[k][i]:.1f} mm",
+    _mark(ax, time[i], heights[k][i], f"{name} {units.show(heights[k][i] / mm, 'mm', 1)}",
           not passed(f"{name}_ride_height"), palette)
 
 
@@ -582,9 +589,10 @@ def _plot_tire_load(ax, evaluation, palette):
             ax.axvspan(start, end, color=palette.limit, alpha=0.12, linewidth=0)
         if not any(np.isclose(corner.static_tire_load, value) for value in statics):
             statics.append(corner.static_tire_load)
-            ax.axhline(corner.static_tire_load, color=palette.axis, linewidth=1.0)
+            ax.axhline(units.value(corner.static_tire_load, "N"), color=palette.axis,
+                       linewidth=1.0)
 
-    loads = [corner.contact_force for corner in result.corners]
+    loads = [units.value(corner.contact_force, "N") for corner in result.corners]
     _corner_lines(ax, time, loads, palette)
 
     top = max(load.max() for load in loads)
@@ -594,11 +602,12 @@ def _plot_tire_load(ax, evaluation, palette):
     k, i = _worst(loads, "min")
     name = SHORT[k]
     loss = metrics[name].max_tire_load_loss * 100
-    _mark(ax, time[i], loads[k][i], f"{name} {loads[k][i]:.0f} N ({loss:.0f} % lost)",
+    _mark(ax, time[i], loads[k][i],
+          f"{name} {units.show(result.corners[k].contact_force[i], 'N')} ({loss:.0f} % lost)",
           not passed(f"{name}_contact"), palette)
 
     airborne = [f"{name} {m.air_time * 1000:.0f} ms" for name, m in metrics.items() if m.air_time > 0]
-    ax.set_title("tire load (N)" + (f"  |  airborne {', '.join(airborne)}" if airborne else ""))
+    ax.set_title(f"tire load ({units.label('N')})" + (f"  |  airborne {', '.join(airborne)}" if airborne else ""))
 
 
 # -------------------------------------------------------------------
@@ -611,12 +620,13 @@ def _plot_cornering(ax, evaluation, palette):
     time = result.time
     metrics = evaluation.metrics
 
-    change = [corner.contact_force - corner.static_tire_load for corner in result.corners]
+    change = [units.value(corner.contact_force - corner.static_tire_load, "N")
+              for corner in result.corners]
     front = 0.5 * (change[1] - change[0])
     rear = 0.5 * (change[3] - change[2])
 
     ax.axhline(0, color=palette.axis, linewidth=0.8)
-    ax.plot(time, front, color=palette.front, label="front (N)")
+    ax.plot(time, front, color=palette.front, label=f"front ({units.label('N')})")
     ax.plot(time, rear, color=palette.rear, label="rear")
 
     g_ax = ax.twinx()
@@ -641,7 +651,7 @@ def _plot_cornering(ax, evaluation, palette):
     ax.legend(lines, [line.get_label() for line in lines], loc="upper left", ncols=3,
               handlelength=1.4, columnspacing=0.9, borderaxespad=0.3)
 
-    title = "lateral load transfer (N)"
+    title = f"lateral load transfer ({units.label('N')})"
     if math.isfinite(metrics.lltd):
         title += f"  |  LLTD {metrics.lltd * 100:.1f} % F"
     ax.set_title(title)
@@ -654,7 +664,7 @@ def _plot_cornering(ax, evaluation, palette):
 def _plot_aero(ax, result, palette):
 
     time = result.time
-    ax.set_title("aero, whole car (N)")
+    ax.set_title(f"aero, whole car ({units.label('N')})")
 
     top = max(result.drag.max(), result.downforce.max())
 
@@ -666,24 +676,24 @@ def _plot_aero(ax, result, palette):
         return
 
     ax.axhline(0, color=palette.axis, linewidth=0.8)
-    ax.plot(time, result.downforce, color=palette.front, label="downforce")
-    ax.plot(time, result.drag, color=palette.body, linewidth=1.2, linestyle=(0, (4, 2)),
+    ax.plot(time, units.value(result.downforce, "N"), color=palette.front, label="downforce")
+    ax.plot(time, units.value(result.drag, "N"), color=palette.body, linewidth=1.2, linestyle=(0, (4, 2)),
             label="drag")
-    ax.set_ylim(*_with_headroom(0.0, top, top=0.2, below=0.05))
+    ax.set_ylim(*_with_headroom(0.0, units.value(top, "N"), top=0.2, below=0.05))
     ax.legend(loc="upper left", ncols=2, handlelength=1.2, borderaxespad=0.3)
 
 
 # -------------------------------------------------------------------
-# Speed (km/h) and longitudinal acceleration (g, right axis)
+# Speed (mph or km/h) and longitudinal acceleration (g, right axis)
 # -------------------------------------------------------------------
 
 def _plot_speed(ax, result, metrics, palette):
 
     time = result.time
-    speed = result.speed * KMH
+    speed = units.value(result.speed, "km/h")
     acceleration = result.longitudinal_acceleration / GRAVITY
 
-    ax.plot(time, speed, color=palette.body, label="speed (km/h)")
+    ax.plot(time, speed, color=palette.body, label=f"speed ({units.label('km/h')})")
     ax.set_title("speed and longitudinal accel")
 
     accel_ax = ax.twinx()
@@ -749,19 +759,20 @@ def _plot_dampers(ax, result, case, palette):
     for name, params in (("FL", case.car.front_left), ("RL", case.car.rear_left)):
         damper = build_damper(params)
         force = damper.curve(shaft_velocity / params.motion_ratio) / params.motion_ratio
-        ax.plot(shaft_velocity, force, color=colors[name], linewidth=1.0, alpha=0.45,
+        ax.plot(units.value(shaft_velocity, "m/s"), units.value(force, "N"), color=colors[name], linewidth=1.0, alpha=0.45,
                 linestyle=(0, (4, 2)))
-        forces.append(force)
+        forces.append(units.value(force, "N"))
 
     for name, corner in zip(SHORT, result.corners):
-        ax.plot(corner.damper_velocity, corner.damper_force, color=colors[name],
+        ax.plot(units.value(corner.damper_velocity, "m/s"), units.value(corner.damper_force, "N"),
+                color=colors[name],
                 linewidth=1.3, linestyle=_line_style(name), label=name)
-        forces.append(corner.damper_force)
+        forces.append(units.value(corner.damper_force, "N"))
 
     ax.plot([], [], color=palette.ink_muted, linewidth=1.0, linestyle=(0, (4, 2)),
             label="curves")
-    ax.set_title("damper force at shaft (N)")
-    ax.set_xlabel("shaft velocity (m/s, + = rebound)", labelpad=2)
+    ax.set_title(f"damper force at shaft ({units.label('N')})")
+    ax.set_xlabel(f"shaft velocity ({units.label('m/s')}, + = rebound)", labelpad=2)
 
     every = np.concatenate(forces)
     ax.set_ylim(*_with_headroom(every.min(), every.max(), top=0.22, below=0.06))

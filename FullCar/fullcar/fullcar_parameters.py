@@ -49,7 +49,8 @@ from quartercar.damper import build_damper
 from quartercar.road import make_road
 
 from .fullcar import BUMP_SIDES, DRIVE_MODES, check_case, full_car_modes, steady_state_cornering
-from .parameters import LBF_IN, MM, PARAMETERS, DerivedSpec, ParamSpec, scaled_damper
+from . import units
+from .parameters import MM, PARAMETERS, DerivedSpec, ParamSpec, scaled_damper
 
 
 # ---------------------------------------------------------------------------
@@ -85,23 +86,23 @@ DEG = math.pi / 180     # N*m/deg -> N*m/rad
 CHASSIS = [
     ParamSpec(
         "wheelbase", "wheelbase", "chassis", ("car", "wheelbase"),
-        unit="m", decimals=3, positive=True,
+        unit="mm", scale=MM, decimals=0, positive=True, maximum=5000,
         help="Front to rear axle. The rear tires reach each road feature "
-             "wheelbase / speed after the front. FSAE minimum is 1.525 m.",
-        sweep_range=(1.50, 1.60, 0.025),
+             "wheelbase / speed after the front. FSAE minimum is 1525 mm (60 in).",
+        sweep_range=(1500, 1600, 25),
     ),
     ParamSpec(
         "front_track", "front track", "chassis", ("car", "front_track"),
         unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
         column="front", row="track",
-        help="Centre to centre of the front tires.",
+        help="Center to center of the front tires.",
         sweep_range=(1150, 1270, 30),
     ),
     ParamSpec(
         "rear_track", "rear track", "chassis", ("car", "rear_track"),
         unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
         column="rear", row="track",
-        help="Centre to centre of the rear tires.",
+        help="Center to center of the rear tires.",
         sweep_range=(1150, 1270, 30),
     ),
     ParamSpec(
@@ -133,33 +134,33 @@ CHASSIS = [
 
 ROLL = [
     ParamSpec(
-        "front_arb", "front antiroll bar", "roll", ("car", "front_arb"),
+        "front_arb", "front anti-roll bar", "roll", ("car", "front_arb"),
         short="front ARB", unit="Nm/deg", scale=DEG, decimals=0, minimum=0, maximum=100000,
-        column="front", row="antiroll bar",
+        column="front", row="anti-roll bar (ARB)",
         help="Roll stiffness the bar adds, at the wheels. 0 = no bar.",
         sweep_range=(0, 600, 150),
     ),
     ParamSpec(
-        "rear_arb", "rear antiroll bar", "roll", ("car", "rear_arb"),
+        "rear_arb", "rear anti-roll bar", "roll", ("car", "rear_arb"),
         short="rear ARB", unit="Nm/deg", scale=DEG, decimals=0, minimum=0, maximum=100000,
-        column="rear", row="antiroll bar",
+        column="rear", row="anti-roll bar (ARB)",
         help="Roll stiffness the bar adds, at the wheels. 0 = no bar.",
         sweep_range=(0, 600, 150),
     ),
     ParamSpec(
-        "front_roll_centre", "front roll-centre height", "roll", ("car", "front_roll_centre"),
+        "front_roll_centre", "front roll center height", "roll", ("car", "front_roll_centre"),
         short="front RC", unit="mm", scale=MM, decimals=0, minimum=-500, maximum=1000,
-        column="front", row="roll-centre height",
-        help="Above the ground. The lateral force at the roll centre goes straight "
+        column="front", row="roll center height",
+        help="Above the ground. The lateral force at the roll center goes straight "
              "into the tires (geometric load transfer); only the arm from the roll "
-             "centre to the CG rolls the body.",
+             "center to the CG rolls the body.",
         sweep_range=(20, 100, 20),
     ),
     ParamSpec(
-        "rear_roll_centre", "rear roll-centre height", "roll", ("car", "rear_roll_centre"),
+        "rear_roll_centre", "rear roll center height", "roll", ("car", "rear_roll_centre"),
         short="rear RC", unit="mm", scale=MM, decimals=0, minimum=-500, maximum=1000,
-        column="rear", row="roll-centre height",
-        help="Above the ground. See the front roll-centre height.",
+        column="rear", row="roll center height",
+        help="Above the ground. See the front roll center height.",
         sweep_range=(20, 100, 20),
     ),
 ]
@@ -183,7 +184,7 @@ AERO = [
         unit="kg/m³", decimals=3, positive=True, maximum=2,
     ),
     ParamSpec(
-        "aero_balance", "aero balance (front)", "aero", ("drive", "aero_balance"),
+        "aero_balance", "aero balance (% front)", "aero", ("drive", "aero_balance"),
         short="aero balance", unit="%", scale=100, decimals=1, minimum=0, maximum=100,
         help="Front axle share of the downforce, split equally left / right.",
         sweep_range=(35, 55, 5),
@@ -203,9 +204,24 @@ DRIVE = [
     ParamSpec(
         "tractive_force", "tractive force", "drive & tire", ("drive", "tractive_force"),
         unit="N", decimals=0, minimum=-20000, maximum=20000,
-        help="Whole car, split equally over the four wheels. Negative = braking. "
+        help="Whole car, at the tires. Split front / rear by the drive torque split "
+             "(or the brake bias when negative), equally left / right. Negative = braking. "
              "Only used in tractive force mode.",
         sweep_range=(1000, 4000, 500),
+    ),
+    ParamSpec(
+        "drive_split", "drive torque split (front)", "drive & tire", ("drive", "drive_split"),
+        short="drive split", unit="%", scale=100, decimals=0, minimum=0, maximum=100,
+        help="Front axle share of the drive torque. 0 % = rear-wheel drive, "
+             "50 % = equal four-wheel drive.",
+        sweep_range=(0, 50, 10),
+    ),
+    ParamSpec(
+        "brake_bias", "brake bias (front)", "drive & tire", ("drive", "brake_bias"),
+        short="brake bias", unit="%", scale=100, decimals=0, minimum=0, maximum=100,
+        help="Front axle share of the brake torque (braking runs: negative tractive "
+             "force). Typical FSAE cars run about 60 to 70 % front.",
+        sweep_range=(50, 75, 5),
     ),
     ParamSpec(
         "drive_start", "drive start", "drive & tire", ("drive", "drive_start"),
@@ -303,8 +319,7 @@ def _axle_spec(spec, axle):
         help = ("One corner's share of chassis + driver (one wheel). "
                 "The four corners set the CG position.")
 
-    return replace(
-        spec,
+    return spec.copy(
         key=f"{axle}_{spec.key}",
         label=f"{axle} {label}",
         path=(),
@@ -466,18 +481,21 @@ def _rear(case):
     return case.car.rear_left
 
 
-def _axles(case, value, decimals=0, unit=""):
-    """'F x  |  R y unit' for a corner property or a function of the corner (left wheels)."""
+def _axles(case, value, metric_unit, decimals=0):
+    """
+    'F x  |  R y unit' for a corner property or a function of the corner
+    (left wheels). Values in SI, shown in the current unit system.
+    """
 
     def text(corner):
         number = value(corner) if callable(value) else getattr(corner, value)
-        return f"{number:.{decimals}f}"
+        return units.show(number, metric_unit, decimals, unit=False)
 
-    return f"F {text(_front(case))}  |  R {text(_rear(case))} {unit}".rstrip()
+    return f"F {text(_front(case))}  |  R {text(_rear(case))} {units.label(metric_unit)}"
 
 
 def _whole_car_text(case):
-    return f"{case.car.mass:.0f} kg  (sprung {case.car.sprung_mass:.1f} kg)"
+    return f"{units.show(case.car.mass, 'kg')}  (sprung {units.show(case.car.sprung_mass, 'kg', 1)})"
 
 
 def _cg_text(case):
@@ -486,7 +504,8 @@ def _cg_text(case):
     front = sum(c.sprung_mass + c.unsprung_mass for c in car.corners[:2])
 
     return (
-        f"{car.cg_to_front:.3f} / {car.cg_to_rear:.3f} m  "
+        f"{units.show(car.cg_to_front, 'mm', 0, unit=False)} / "
+        f"{units.show(car.cg_to_rear, 'mm')}  "
         f"(front {100 * front / car.mass:.1f} %)"
     )
 
@@ -496,11 +515,11 @@ def _inertia_text(case):
     car = case.car
 
     def text(value, given):
-        return f"{value:.0f}" + ("" if given is not None else " (points)")
+        return units.show(value, "kg·m²", unit=False) + ("" if given is not None else " (points)")
 
     return (
         f"Iyy {text(car.Iyy, car.pitch_inertia)}  |  "
-        f"Ixx {text(car.Ixx, car.roll_inertia)} kg·m²"
+        f"Ixx {text(car.Ixx, car.roll_inertia)} {units.label('kg·m²')}"
     )
 
 
@@ -513,14 +532,15 @@ def _load_transfer_text(case):
     car = case.car
     per_g = car.sprung_mass * GRAVITY * _pitch_arm(case) / car.wheelbase / 2
 
-    return f"{per_g:.0f} N per wheel per g (front to rear)"
+    return f"{units.show(per_g, 'N')} per wheel per g (front to rear)"
 
 
 def _roll_stiffness_text(case):
 
     front, rear = case.car.roll_stiffness()
 
-    return f"F {front * DEG:.0f}  |  R {rear * DEG:.0f} Nm/deg"
+    return (f"F {units.show(front, 'Nm/deg', unit=False)}  |  "
+            f"R {units.show(rear, 'Nm/deg')}")
 
 
 def _steady(case, ay):
@@ -545,7 +565,7 @@ def _cornering_text(case):
 
     return (
         f"roll {math.degrees(abs(hand['roll'])):.2f} deg  |  transfer "
-        f"F {hand['front']:.0f}  |  R {hand['rear']:.0f} N"
+        f"F {units.show(hand['front'], 'N', unit=False)}  |  R {units.show(hand['rear'], 'N')}"
     )
 
 
@@ -609,9 +629,10 @@ def _damper_pair(case, compression, rebound):
 
     def pair(corner):
         damper = build_damper(corner)
-        return f"{getattr(damper, compression):.0f} / {getattr(damper, rebound):.0f}"
+        return (f"{units.show(getattr(damper, compression), 'N·s/m', unit=False)} / "
+                f"{units.show(getattr(damper, rebound), 'N·s/m', unit=False)}")
 
-    return f"F {pair(_front(case))}  |  R {pair(_rear(case))} N*s/m"
+    return f"F {pair(_front(case))}  |  R {pair(_rear(case))} {units.label('N·s/m')}"
 
 
 def _aero_sinks(case):
@@ -631,8 +652,8 @@ def _ride_height_text(case):
     front, rear = _aero_sinks(case)
 
     return (
-        f"F {(_front(case).static_ride_height - front) * MM:.1f}  |  "
-        f"R {(_rear(case).static_ride_height - rear) * MM:.1f} mm"
+        f"F {units.show(_front(case).static_ride_height - front, 'mm', 1, unit=False)}  |  "
+        f"R {units.show(_rear(case).static_ride_height - rear, 'mm', 1)}"
     )
 
 
@@ -643,8 +664,10 @@ def _aero_text(case):
     downforce = drive.downforce(speed)
 
     return (
-        f"downforce {downforce:.0f} N (F {drive.aero_balance * downforce:.0f} | "
-        f"R {(1 - drive.aero_balance) * downforce:.0f}),  drag {drive.drag(speed):.0f} N"
+        f"DF {units.show(downforce, 'N', unit=False)} "
+        f"(F {units.show(drive.aero_balance * downforce, 'N', unit=False)} | "
+        f"R {units.show((1 - drive.aero_balance) * downforce, 'N', unit=False)}), "
+        f"drag {units.show(drive.drag(speed), 'N')}"
     )
 
 
@@ -652,30 +675,33 @@ def _aero_sink_text(case):
 
     front, rear = _aero_sinks(case)
 
-    return f"F {front * MM:.1f}  |  R {rear * MM:.1f} mm"
+    return f"F {units.show(front, 'mm', 1, unit=False)}  |  R {units.show(rear, 'mm', 1)}"
 
 
 def traction_limit(case):
     """
     Largest acceleration (m/s^2) before a tire saturates, at rest (no aero),
-    with the equal four-wheel drive split, and the axle that limits it.
-    Each wheel gets a quarter of the force; load transfer ms a (h - R) / L
-    off the front axle. Wheel inertia ignored.
+    with the drive torque split, and the axle that limits it. Each wheel of
+    the front axle gets split / 2 of the force (rear: (1 - split) / 2); load
+    transfer ms a (h - R) / L comes off the front axle. Wheel inertia ignored.
     """
 
     car = case.car
     mu = case.drive.peak_mu
+    split = case.drive.drive_split
 
     transfer = car.sprung_mass * _pitch_arm(case) / car.wheelbase      # N per m/s^2, per axle
 
     front_load = sum(c.sprung_mass + c.unsprung_mass for c in car.corners[:2]) * GRAVITY
     rear_load = sum(c.sprung_mass + c.unsprung_mass for c in car.corners[2:]) * GRAVITY
 
-    # m a / 4 = mu Fz_wheel = mu (axle load -/+ transfer a) / 2
-    front_limit = 2 * mu * front_load / (car.mass + 2 * mu * transfer)
+    # Front wheel: m a split / 2 = mu (front load - transfer a) / 2
+    front_denominator = car.mass * split + mu * transfer
+    front_limit = mu * front_load / front_denominator if split > 0 else math.inf
 
-    rear_denominator = car.mass - 2 * mu * transfer
-    rear_limit = 2 * mu * rear_load / rear_denominator if rear_denominator > 0 else math.inf
+    # Rear wheel: m a (1 - split) / 2 = mu (rear load + transfer a) / 2
+    rear_denominator = car.mass * (1 - split) - mu * transfer
+    rear_limit = mu * rear_load / rear_denominator if rear_denominator > 0 else math.inf
 
     if front_limit <= rear_limit:
         return front_limit, "front"
@@ -727,7 +753,7 @@ DERIVED_FC = [
         "roll_gradient", "roll gradient (hand calc.)", "roll", _roll_gradient_text,
         help="Steady cornering, linear, no aero: body roll per g and the front share "
              "of the lateral load transfer (LLTD). More front roll stiffness or a "
-             "higher front roll centre = more LLTD = more understeer.",
+             "higher front roll center = more LLTD = more understeer.",
     ),
     DerivedSpec(
         "whole_car", "whole car", "corner mass", _whole_car_text,
@@ -735,11 +761,11 @@ DERIVED_FC = [
     ),
     DerivedSpec(
         "wheel_rate", "wheel rate", "spring",
-        lambda case: _axles(case, lambda corner: corner.wheel_rate * LBF_IN, 0, "lbf/in"),
+        lambda case: _axles(case, "wheel_rate", "N/mm", 1),
     ),
     DerivedSpec(
         "ride_rate", "ride rate (with tire)", "spring",
-        lambda case: _axles(case, lambda corner: corner.ride_rate * LBF_IN, 0, "lbf/in"),
+        lambda case: _axles(case, "ride_rate", "N/mm", 1),
     ),
     DerivedSpec(
         "frequencies", "natural frequency", "spring", _modes_text,
@@ -751,11 +777,11 @@ DERIVED_FC = [
     ),
     DerivedSpec(
         "tire_damping", "tire damping", "tire",
-        lambda case: _axles(case, "tire_damping", 0, "N*s/m"),
+        lambda case: _axles(case, "tire_damping", "N·s/m"),
     ),
     DerivedSpec(
         "critical_damping", "critical damping (wheel)", "damper",
-        lambda case: _axles(case, "critical_damping", 0, "N*s/m"),
+        lambda case: _axles(case, "critical_damping", "N·s/m"),
     ),
     DerivedSpec(
         "low_speed", "low-speed comp / reb (wheel)", "damper",
@@ -775,8 +801,8 @@ DERIVED_FC = [
         help="Static ride height less the aero sink at the road speed.",
     ),
     DerivedSpec(
-        "aero_loads", "aero at road speed (whole car)", "aero", _aero_text,
-        help="Downforce with its front / rear axle split, and drag.",
+        "aero_loads", "aero at road speed", "aero", _aero_text,
+        help="Whole car: downforce (DF) with its front / rear axle split, and drag.",
     ),
     DerivedSpec(
         "aero_sink", "aero ride height sink", "aero", _aero_sink_text,
@@ -784,8 +810,8 @@ DERIVED_FC = [
     ),
     DerivedSpec(
         "traction_limit", "traction-limited accel (est.)", "drive & tire", _traction_text,
-        help="Equal four-wheel split: the axle with less load (after load "
-             "transfer) saturates first. No aero, wheel inertia ignored.",
+        help="With the drive torque split: the axle whose tires reach their peak "
+             "mu first (after load transfer) limits it. No aero, wheel inertia ignored.",
     ),
     DerivedSpec(
         "cornering", "steady state (hand calc.)", "cornering", _cornering_text,
@@ -798,7 +824,7 @@ DERIVED_FC = [
     ),
     DerivedSpec(
         "road_velocity", "peak road velocity", "road",
-        lambda case: f"{_road(case).peak_velocity():.2f} m/s",
+        lambda case: units.show(_road(case).peak_velocity(), "m/s", 2),
     ),
 ]
 

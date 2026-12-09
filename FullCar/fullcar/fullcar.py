@@ -138,6 +138,8 @@ class LongitudinalParams:
     # Drive
     mode: str = "hold speed"             # "hold speed" or "tractive force"
     tractive_force: float = 2500.0       # N, whole car, - = braking
+    drive_split: float = 0.5             # front axle share of the drive torque (0 = RWD)
+    brake_bias: float = 0.5              # front axle share of the brake torque
     drive_start: float = 0.0             # s
     initial_speed: Optional[float] = None    # m/s, None = the road speed
     run_time: float = 0.0                # s, 0 = until the rear tires are past the road + settle
@@ -457,6 +459,12 @@ def check_case(case):
     if not 0 <= drive.aero_balance <= 1:
         problems["aero_balance"] = "aero balance must be between 0 and 1"
 
+    if not 0 <= drive.drive_split <= 1:
+        problems["drive_split"] = "drive torque split must be between 0 and 1"
+
+    if not 0 <= drive.brake_bias <= 1:
+        problems["brake_bias"] = "brake bias must be between 0 and 1"
+
     for name in ("peak_mu", "slip_stiffness", "wheel_inertia", "air_density"):
         if getattr(drive, name) <= 0:
             problems[name] = f"{name.replace('_', ' ')} must be greater than 0"
@@ -653,8 +661,13 @@ class FullCarModel:
             return drag
         return self.drive.tractive_force if t >= self.drive.drive_start else 0.0
 
-    def drive_torque(self, force, wheel_speed, radius):
-        torque = force * radius / 4
+    def drive_torque(self, force, wheel_speed, radius, front):
+        """
+        One wheel's drive (or brake) torque: the axle's share of the whole-car
+        force (drive split when driving, brake bias when braking), half each wheel.
+        """
+        share = self.drive.drive_split if force >= 0 else self.drive.brake_bias
+        torque = force * radius * (share if front else 1 - share) / 2
         if torque < 0:
             torque *= math.tanh(max(wheel_speed * radius, 0.0) / BRAKE_FADE_SPEED)
         return torque
@@ -726,7 +739,7 @@ class FullCarModel:
             omega, radius = y[OMEGA[i]], self.radii[i]
             slip = slip_ratio(omega, radius, v)
             fx = longitudinal_tire_force(corners[i][4], slip, drive.peak_mu, drive.slip_stiffness)
-            torque = self.drive_torque(force, omega, radius)
+            torque = self.drive_torque(force, omega, radius, front=i < 2)
             slips.append(slip)
             fxs.append(fx)
             wheel_acc.append((torque - fx * radius) / drive.wheel_inertia)

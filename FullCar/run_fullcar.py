@@ -28,6 +28,7 @@ from fullcar import (
     FLAT, SHORT, LateralParams, baseline_full_car_case, evaluate_full_car,
     full_car_modes, steady_state_cornering,
 )
+from fullcar import units
 from fullcar.fullcar_plotting import plot_full_car, plot_textbook
 
 
@@ -46,8 +47,9 @@ def scenario(name, args):
 
     if name == "brake":
         drive = replace(base.drive, tractive_force=-args.force, initial_speed=args.speed * KPH_TO_M_S,
-                        run_time=6.0)
-        return replace(base, drive=drive), f"braking {args.force:.0f} N from {args.speed:.0f} km/h"
+                        run_time=6.0, brake_bias=args.bias / 100)
+        return replace(base, drive=drive), (f"braking {args.force:.0f} N from {args.speed:.0f} km/h, "
+                                            f"brake bias {args.bias:.0f} % front")
 
     if name == "bump":
         case = ride(base, args.speed)
@@ -77,7 +79,7 @@ def scenario(name, args):
 
 SCENARIOS = {
     "launch": "team baseline: 75 m launch from rest at 1200 N (pitch, squat, wheel slip, aero)",
-    "brake": "braking from --speed km/h with --force N (dive, load transfer to the front)",
+    "brake": "braking from --speed km/h with --force N and --bias % front (dive, load transfer)",
     "bump": "12.7 mm bump under all four wheels at --speed km/h (bounce + pitch)",
     "one-side-bump": "the same bump under the left wheels only (roll, pitch and warp)",
     "ditch": "a 20 mm sharp-edged hole under all wheels at --speed km/h",
@@ -147,8 +149,16 @@ def main():
     parser.add_argument("--speed", type=float, default=50.0, help="km/h (ride, corner and brake scenarios)")
     parser.add_argument("--g", type=float, default=1.5, help="lateral acceleration, g (corner)")
     parser.add_argument("--force", type=float, default=3000.0, help="braking force, N whole car (brake)")
+    parser.add_argument("--bias", type=float, default=50.0,
+                        help="brake bias, %% front (brake)")
     parser.add_argument("--plot", help="PNG to save (default fullcar_<scenario>.png)")
+    parser.add_argument("--units", choices=units.SYSTEMS, default=None,
+                        help="units of the app and the saved plot (app default imperial; "
+                             "plots from a scenario default to metric, like the printout)")
     args = parser.parse_args()
+
+    if args.units is not None:
+        units.set_system(args.units)
 
     if args.scenario is None:
         from fullcar.gui.fullcar_app import main as start_app
@@ -166,6 +176,9 @@ def main():
         plot_textbook(path)
         print(f"saved {path}")
         return
+
+    if args.units is None:
+        units.set_system("metric")      # the printout below is in SI-style units
 
     case, title = scenario(args.scenario, args)
 

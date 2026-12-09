@@ -53,7 +53,7 @@ import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from .. import plotting
+from .. import plotting, units
 from quartercar.config import GRAVITY, LBF_IN_TO_N_M
 from ..plotting import GRAY_PLOT, plot_message, plot_sweep
 from ..registry import QUARTER_CAR
@@ -71,6 +71,11 @@ from .widgets import FlatButton, Panel, ProgressBar, ResultCell, RoadCard, Scrol
 CONFIRM_RUNS = 3000
 
 VIEWS = ("road", "response", "sweep", "ranking")
+
+UNIT_NOTES = {
+    "imperial": "in, lb, lbf, lbf/in, mph",
+    "metric": "mm, kg, N, N/mm, km/h",
+}
 
 VIEW_HINTS = {
     "road": HINT,
@@ -271,6 +276,16 @@ class QuarterCarApp:
             button.pack(side="left", padx=px(3))
             self.tab_buttons[name] = button
 
+        # Unit system, top right of the panel: one switch for every number shown
+        self.unit_buttons = {}
+        for name in units.SYSTEMS:
+            button = FlatButton(self.parameters_panel.header_right, theme, name,
+                                lambda n=name: self.set_units(n),
+                                font=theme.small, padx=6, pady=2)
+            button.pack(side="left", padx=(px(4), 0))
+            self.unit_buttons[name] = button
+        self._mark_units()
+
         # Actions at the bottom
         actions = tk.Frame(body, bg=colors.background)
         actions.pack(side="bottom", fill="x", pady=(px(10), 0))
@@ -465,6 +480,42 @@ class QuarterCarApp:
         else:
             self.setup_area.pack_forget()
             self.sweep_area.pack(fill="both", expand=True)
+
+    def _mark_units(self):
+        for name, button in self.unit_buttons.items():
+            button.set_active(name == units.system())
+
+    def set_units(self, name):
+        """
+        Switch every input, result and chart between imperial and metric.
+        Inputs are converted (through SI), so the setup does not change.
+        """
+
+        if name == units.system():
+            return
+
+        # Same setup, other units: the results are not out of date because of it
+        stale = self.stale_note.cget("text")
+
+        self.sweep_form.switch_units(
+            lambda: self.form.switch_units(lambda: units.set_system(name)))
+        self._mark_units()
+
+        self.stale_note.configure(text=stale)
+
+        showing_single = self.results_source.cget("text") == "single run"
+
+        if self.sweep is not None and self.sweep.points:
+            self._show_sweep()
+
+        if showing_single and self.evaluation is not None:
+            self.show_results(self.evaluation)
+            self.results_source.configure(text="single run")
+
+        if self.view != "ranking":
+            self.draw_view()
+
+        self.set_status(f"units: {name}  ({UNIT_NOTES[name]})")
 
     def show_view(self, name):
 

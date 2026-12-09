@@ -36,7 +36,9 @@ Main window of the FSAE full-car design tool.
 import math
 import tkinter as tk
 
-from quartercar.config import GRAVITY, LBF_IN_TO_N_M
+from quartercar.config import GRAVITY
+
+from .. import units
 
 from ..fullcar_parameters import AXLES
 from ..fullcar_plotting import plot_full_car_response, plot_full_car_road
@@ -54,7 +56,6 @@ RESULT_CELLS_FC = (
     ("roll", "peak roll / pitch"),
 )
 
-KMH = 3.6
 WHEELS = {"front": ("FL", "FR"), "rear": ("RL", "RR")}
 
 
@@ -95,21 +96,24 @@ class FullCarApp(QuarterCarApp):
         front, rear = car.front_left, car.rear_left
 
         self.cells["spring_rate"].show(
-            f"{front.spring_rate / LBF_IN_TO_N_M:.0f} / {rear.spring_rate / LBF_IN_TO_N_M:.0f} lbf/in",
-            f"wheel {front.wheel_rate / LBF_IN_TO_N_M:.0f} / "
-            f"{rear.wheel_rate / LBF_IN_TO_N_M:.0f} lbf/in",
+            f"{units.show(front.spring_rate, 'N/mm', 1, unit=False)} / "
+            f"{units.show(rear.spring_rate, 'N/mm', 1)}",
+            f"wheel {units.show(front.wheel_rate, 'N/mm', 1, unit=False)} / "
+            f"{units.show(rear.wheel_rate, 'N/mm', 1)}",
         )
 
         self.cells["ride_height"].show(
-            f"{metrics.front_min_ride_height * 1000:.1f} / "
-            f"{metrics.rear_min_ride_height * 1000:.1f} mm",
-            f"limit {limits.min_ride_height * 1000:.1f} mm",
+            f"{units.show(metrics.front_min_ride_height, 'mm', 1, unit=False)} / "
+            f"{units.show(metrics.rear_min_ride_height, 'mm', 1)}",
+            f"limit {units.show(limits.min_ride_height, 'mm', 1)}",
             every("ride_height"),
         )
 
         self.cells["travel"].show(
-            f"{metrics.max_compression * 1000:.1f} / {metrics.max_rebound * 1000:.1f} mm",
-            f"limits {limits.max_compression * 1000:.1f} / {limits.max_rebound * 1000:.1f} mm",
+            f"{units.show(metrics.max_compression, 'mm', 1, unit=False)} / "
+            f"{units.show(metrics.max_rebound, 'mm', 1)}",
+            f"limits {units.show(limits.max_compression, 'mm', 1, unit=False)} / "
+            f"{units.show(limits.max_rebound, 'mm', 1)}",
             every("compression") and every("rebound"),
         )
 
@@ -160,15 +164,18 @@ class FullCarApp(QuarterCarApp):
                 if abs(ay) > 1e-9 else "")
 
         if drive.mode != "tractive force":
-            return f"hold speed {case.initial_speed * KMH:.0f} km/h{turn}"
+            return f"hold speed {units.show(case.initial_speed, 'km/h')}{turn}"
 
         verb = "drive" if drive.tractive_force >= 0 else "brake"
-        text = f"{verb} {abs(drive.tractive_force):.0f} N{turn}"
+        share = drive.drive_split if drive.tractive_force >= 0 else drive.brake_bias
+        what = "split" if drive.tractive_force >= 0 else "bias"
+        text = (f"{verb} {units.show(abs(drive.tractive_force), 'N')} "
+                f"({what} {share * 100:.0f} % F){turn}")
 
         if math.isfinite(metrics.time_to_75m):
             return f"{text}, 0-75 m {metrics.time_to_75m:.2f} s"
 
-        return f"{text}, {metrics.final_speed * KMH:.0f} km/h at the end"
+        return f"{text}, {units.show(metrics.final_speed, 'km/h')} at the end"
 
     @staticmethod
     def _contact_text(metrics, limits):
@@ -184,7 +191,7 @@ class FullCarApp(QuarterCarApp):
         name = min(corners, key=lambda wheel: corners[wheel].min_contact_force)
         worst = corners[name]
 
-        return (f"tires on the ground, lowest load {worst.min_contact_force:.0f} N "
+        return (f"tires on the ground, lowest load {units.show(worst.min_contact_force, 'N')} "
                 f"on {name} ({worst.max_tire_load_loss * 100:.0f} % lost)")
 
     @staticmethod
@@ -197,11 +204,12 @@ class FullCarApp(QuarterCarApp):
         if math.isfinite(metrics.lltd):
             return (f"LLTD {metrics.lltd * 100:.1f} % F | roll "
                     f"{math.degrees(metrics.roll_gradient):.2f} deg/g | transfer "
-                    f"F {metrics.front_load_transfer:.0f} / R {metrics.rear_load_transfer:.0f} N")
+                    f"F {units.show(metrics.front_load_transfer, 'N', unit=False)} / "
+                    f"R {units.show(metrics.rear_load_transfer, 'N')}")
 
         if drive.mode == "tractive force" and drive.tractive_force < 0:
             return (f"braking {metrics.max_deceleration / GRAVITY:.2f} g | "
-                    f"{metrics.final_speed * KMH:.0f} km/h at the end")
+                    f"{units.show(metrics.final_speed, 'km/h')} at the end")
 
         if drive.mode == "tractive force":
             reached = (f"{metrics.time_to_75m:.2f} s" if math.isfinite(metrics.time_to_75m)
@@ -230,8 +238,8 @@ class FullCarApp(QuarterCarApp):
             f"accel F {metrics.front_max_body_acceleration / GRAVITY:.2f} / "
             f"R {metrics.rear_max_body_acceleration / GRAVITY:.2f} g | "
             f"load lost {metrics.max_tire_load_loss * 100:.0f} %",
-            f"comp {metrics.max_compression * 1000:.1f} mm | "
-            f"min RH {metrics.min_ride_height * 1000:.1f} mm",
+            f"comp {units.show(metrics.max_compression, 'mm', 1)} | "
+            f"min RH {units.show(metrics.min_ride_height, 'mm', 1)}",
             self._key_line(point.evaluation),
         ]
 

@@ -19,7 +19,7 @@ The two tabs of the parameters panel: the setup form and the sweep form.
 #   rear pair of inputs on one line:
 #
 #       label            front    rear    unit
-#       spring rate      [ 250 ]  [ 250 ]  lbf/in
+#       spring rate      [ 600 ]  [ 550 ]  lbf/in    (or N/mm: units.py)
 #
 #   Two optional kinds of input (only the half car has them today):
 #     spec.choices    a read-only drop-down list instead of a number box
@@ -92,6 +92,7 @@ class ParameterForm:
 
         self._pending = None
         self._loading = False
+        self._exact = {}                    # key -> (text shown, exact SI value behind it)
 
         parent.columnconfigure(0, weight=1)
 
@@ -222,7 +223,7 @@ class ParameterForm:
         if new_line:
             unit = tk.Label(self.parent, text="" if spec.unit == "-" else spec.unit,
                             font=self.theme.small, bg=colors.background,
-                            fg=colors.ink_secondary, anchor="w", width=6)
+                            fg=colors.ink_secondary, anchor="w", width=8)
 
         # Paired form: front entry in column 1, rear and single entries in column 2
         column = 1 if (not paired or spec.column == "front") else 2
@@ -284,6 +285,11 @@ class ParameterForm:
 
             if row.spec.optional and not text:
                 values[key] = None
+                continue
+
+            # Not edited since the form set it: the exact value (no rounding from the units)
+            if key in self._exact and self._exact[key][0] == text:
+                values[key] = self._exact[key][1]
                 continue
 
             try:
@@ -402,8 +408,8 @@ class ParameterForm:
             self.custom_features = list(case.road.features)
             self._show_profile(case.road.profile)
 
-            for row in self.rows.values():
-                row.text.set(row.spec.format(row.spec.get(case)))
+            for key, row in self.rows.items():
+                self._show(key, row.spec.get(case))
         finally:
             self._loading = False
 
@@ -413,8 +419,17 @@ class ParameterForm:
         """Set some boxes from SI values (used when a preset is dragged)."""
 
         for key, value in values.items():
-            row = self.rows[key]
-            row.text.set(row.spec.format(value))
+            self._show(key, value)
+
+    def _show(self, key, value):
+        """Put an SI value in a box, remembering it exactly (for unit switches)."""
+
+        row = self.rows[key]
+        text = row.spec.format(value)
+        row.text.set(text)
+
+        if not row.spec.choices:
+            self._exact[key] = (text, value)
 
     def set_custom_features(self, features):
         """Make the road custom, with these features."""
@@ -477,6 +492,54 @@ class ParameterForm:
         self.road_memory.clear()
         self.custom_features = []
 
+    def switch_units(self, change):
+        """
+        Show every box in another unit system; change() makes the switch
+        (units.set_system). Numbers are converted through SI, anything that
+        is not a number is left as typed.
+        """
+
+        def to_si(spec, text, key=None):
+            if spec.choices:
+                return text
+            # Not edited since it was set: the exact value, so switching back and forth
+            # does not creep through the rounding of the shown text
+            if key in self._exact and self._exact[key][0] == text:
+                return self._exact[key][1]
+            try:
+                return spec.from_display(float(text))
+            except ValueError:
+                return text
+
+        boxes = {key: to_si(row.spec, row.text.get().strip(), key)
+                 for key, row in self.rows.items()}
+        memory = {
+            profile: {key: to_si(self.rows[key].spec, text) for key, text in saved.items()}
+            for profile, saved in self.road_memory.items()
+        }
+
+        change()
+
+        self._loading = True
+
+        try:
+            for key, row in self.rows.items():
+                if isinstance(boxes[key], str) or boxes[key] is None:
+                    row.text.set(boxes[key] or "")
+                else:
+                    self._show(key, boxes[key])
+                row.unit.configure(text="" if row.spec.unit == "-" else row.spec.unit)
+
+            self.road_memory = {
+                profile: {key: value if isinstance(value, str) else
+                          self.rows[key].spec.format(value) for key, value in saved.items()}
+                for profile, saved in memory.items()
+            }
+        finally:
+            self._loading = False
+
+        self.refresh()
+
     def entry_for(self, key):
         return self.rows[key].entry if key in self.rows else None
 
@@ -534,6 +597,36 @@ class SweepRow:
         for text, value in zip(self.texts, (start, stop, step)):
             text.set(f"{value:g}")
 
+    def snapshot(self):
+        """(key, SI start / stop / step or None if not numbers, still the defaults?)"""
+
+        spec = self.form.registry.sweep_variables[self.key]
+        defaults = [f"{value:g}" for value in spec.sweep_range]
+        texts = [text.get().strip() for text in self.texts]
+
+        try:
+            values = [spec.from_display(float(text)) for text in texts]
+        except ValueError:
+            values = None
+
+        return self.key, values, texts == defaults
+
+    def restore(self, snapshot):
+        """Refill from snapshot() after a unit switch."""
+
+        key, values, is_default = snapshot
+
+        self.variable.set(self.form.labels[key])
+
+        if is_default or values is None:
+            self.fill_defaults(key)
+            return
+
+        spec = self.form.registry.sweep_variables[key]
+
+        for text, value in zip(self.texts, values):
+            text.set(f"{float(f'{spec.to_display(value):.4g}'):g}")
+
     def _variable_changed(self, _event):
         self.fill_defaults(self.key)
         self.form.update_summary()
@@ -576,11 +669,7 @@ class SweepForm:
         self.on_view_change = on_view_change
         self.registry = registry
 
-        self.labels = {
-            spec.key: f"{spec.label} ({spec.unit})" if spec.unit not in ("", "-") else spec.label
-            for spec in registry.sweep_variables.values()
-        }
-        self.keys = {label: key for key, label in self.labels.items()}
+        self._make_labels()
 
         parent.columnconfigure(1, weight=1)
 
@@ -645,6 +734,34 @@ class SweepForm:
         ).grid(row=15, column=0, columnspan=6, sticky="ew", pady=(px(2), 0))
 
         self.map_labels = []
+        self.update_summary()
+
+    def _make_labels(self):
+        """Drop-down names, with the unit of the current system."""
+
+        self.labels = {
+            spec.key: f"{spec.label} ({spec.unit})" if spec.unit not in ("", "-") else spec.label
+            for spec in self.registry.sweep_variables.values()
+        }
+        self.keys = {label: key for key, label in self.labels.items()}
+
+    def switch_units(self, change):
+        """Convert start / stop / step to another unit system (change() switches it)."""
+
+        snapshots = [row.snapshot() for row in self.rows]
+
+        change()
+        self._make_labels()
+
+        # Every drop-down gets its new label before any number changes
+        # (each change re-reads all the rows)
+        for row, (key, _, _) in zip(self.rows, snapshots):
+            row.variable.configure(values=list(self.labels.values()))
+            row.variable.set(self.labels[key])
+
+        for row, snapshot in zip(self.rows, snapshots):
+            row.restore(snapshot)
+
         self.update_summary()
 
     # -------------------------------------------------------------------

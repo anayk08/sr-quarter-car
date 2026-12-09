@@ -39,11 +39,20 @@ checks (no window).
 
 Same as the half-car app; what the green app shows:
 
+**Units.** The **imperial / metric** switch at the top right of the
+parameters panel changes every number in the app at once: inputs, derived
+values, results, charts, the sweep and its ranking table, and the CSV
+export. Imperial (the default) is in, lb, lbf, lbf/in, lbf·ft/deg, ft² and
+**mph**; metric is mm, kg, N, N/mm, Nm/deg, m² and km/h. Distance along
+the road is in ft or m. Switching converts what is in the boxes, so the
+setup stays the same: switching back and forth never changes a value.
+g, deg, Hz, s, % and ratios are the same in both.
+
 | Area | Full-car version |
 |---|---|
-| setup tab | Chassis (wheelbase, front / rear track, CG height, pitch and roll inertia: blank = the corner masses as points), roll (antiroll bar and roll-centre height, front / rear), then every corner input as a front / rear pair (each sets the left **and** right wheel), aero, drive & tire, cornering (lateral g, when it starts, ramp time) and the road. Derived values: CG position, inertias, longitudinal load transfer, roll stiffness front / rear, roll gradient and LLTD (hand calculation), bounce / pitch / roll and wheel hop / tramp frequencies, modal damping, aero loads and sink, traction limit, steady-state roll and load transfer at the cornering g. |
+| setup tab | Chassis (wheelbase, front / rear track, CG height, pitch and roll inertia: blank = the corner masses as points), roll (anti-roll bar and roll center height, front / rear), then every corner input as a front / rear pair (each sets the left **and** right wheel), aero, drive & tire (including the **drive torque split** and **brake bias**, both % front), cornering (lateral g, when it starts, ramp time) and the road. Derived values: CG position, inertias, longitudinal load transfer, roll stiffness front / rear, roll gradient and LLTD (hand calculation), bounce / pitch / roll and wheel hop / tramp frequencies, modal damping, aero loads and sink, traction limit, steady-state roll and load transfer at the cornering g. |
 | road section | **road feature under**: both sides, left side or right side. One side only rolls and warps the car; the other side drives on a flat road. |
-| sweep tab | Front / rear springs, antiroll bars, damping scales, motion ratios, roll centres, tracks, CG height, lateral g, wheelbase, aero, tractive force, every other corner input per axle. |
+| sweep tab | Front / rear springs, anti-roll bars, damping scales, motion ratios, roll centres, tracks, CG height, lateral g, wheelbase, aero, tractive force, drive split, brake bias, every other corner input per axle. |
 | road view | The car from behind (both rear corners, body, CG height, roll centre, bar, which wheels the bump is under, the cornering push) over a top view (wheels, tracks, CG, a / b). |
 | response view | 3 x 3: heave + pitch + roll, suspension travel, body acceleration, ride height, tire load (each for all four corners: front blue, rear orange, left solid, right dashed), lateral load transfer front / rear with a_y (or aero when driving straight), speed + longitudinal accel, wheel slip, damper curves. The worst corner of each panel is labelled. |
 | results | Spring rate F / R, min ride height F / R and body accel F / R (worse wheel of each axle), worst travel, peak roll / pitch with the LLTD and roll gradient when cornering. The summary line names the wheel with the least load and the drive / turn. |
@@ -54,21 +63,29 @@ only if all four do (failed limits are named "FL ...", "FR ...", ...).
 
 A typical cornering study: drive mode *hold speed*, run time 0, initial
 speed blank, lateral acceleration 1.2 g, ramp starts at 0.1 s; run it, then
-sweep the front and rear antiroll bars and rank by LLTD or roll gradient.
+sweep the front and rear anti-roll bars and rank by LLTD or roll gradient.
+
+A braking study: drive mode *tractive force*, tractive force -3000 N (or
+-675 lbf), initial speed 60 km/h (37 mph), run time 2 s; sweep the brake
+bias from 50 to 75 % front and look at the wheel slip and pitch (dive).
 
 ## Without the app (command line)
 
 ```
 python run_fullcar.py --help       # lists the scenarios
 python run_fullcar.py launch       # runs one: prints results, saves fullcar_launch.png
+python run_fullcar.py launch --units imperial   # the saved plot in imperial
 ```
+
+The printout is in SI-style units (mm, N, km/h), and so is the saved plot
+unless `--units imperial` is given.
 
 ### Scenarios
 
 | Command | What it runs |
 |---|---|
 | `python run_fullcar.py launch` | team baseline: 75 m launch from rest at 1200 N (pitch, squat, slip, aero) |
-| `python run_fullcar.py brake --speed 50 --force 3000` | braking: dive, load transfer to the front |
+| `python run_fullcar.py brake --speed 50 --force 3000 --bias 65` | braking with 65 % front brake bias: dive, load transfer to the front |
 | `python run_fullcar.py bump --speed 50` | 12.7 mm bump under all four wheels (bounce + pitch) |
 | `python run_fullcar.py one-side-bump` | the same bump under the left wheels only (roll, pitch, warp) |
 | `python run_fullcar.py ditch` | 20 mm sharp-edged hole under all wheels |
@@ -268,8 +285,8 @@ wheel hop / tramp 13-14 Hz.
 - Lateral load as an input, not from steering: no yaw, sideslip or tire
   slip angles; the unsprung masses' own lateral load transfer is neglected.
 - The roll centres are fixed points (no jacking from roll centre migration).
-- Everything the half car assumes about the longitudinal side: equal drive
-  split, simplified tire (one mu, one slip stiffness, no load sensitivity),
+- The longitudinal side as in the half car, except that the drive torque
+  split and brake bias are inputs (the half car splits equally): simplified tire (one mu, one slip stiffness, no load sensitivity),
   fixed aero coefficients, no anti-squat / anti-dive geometry.
 - Everything the quarter car assumes about each corner: linear spring, no
   bump stops, point-contact tire (rigid-wheel path for holes).
@@ -286,6 +303,7 @@ fullcar/
                         team baseline
   fullcar_metrics.py    key numbers, pass / fail and rank metrics (all four corners)
   fullcar_parameters.py the app's inputs, sweep variables and derived values
+  units.py              imperial / metric: every number shown goes through it
   fullcar_plotting.py   road sketch and response view (also saved as PNG)
   textbook.py           Jazar & Marzbani ch. 12, equation by equation
   registry.py           everything the app needs about the model (FULL_CAR)

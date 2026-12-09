@@ -12,6 +12,11 @@ Parameter registry: one entry per input, shared by the GUI form and the sweep.
 #
 #   Display value = SI value * scale     (e.g. mm = m * 1000)
 #
+#   Specs are written in metric. In the imperial system (units.py) a spec
+#   reports its unit, scale, decimals, limits and sweep range in imperial
+#   units instead, so everything that reads them follows the switch.
+#   Use spec.copy(...) rather than dataclasses.replace to derive a spec.
+#
 #   DERIVED holds read-only values shown in the form (wheel rate, natural
 #   frequencies, ...). They update while you type.
 # ---------------------------------------------------------------------------
@@ -22,7 +27,7 @@ Parameter registry: one entry per input, shared by the GUI form and the sweep.
 # ---------------------------------------------------------------------------
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Callable, Optional
 
 from quartercar.config import GRAVITY, LBF_IN_TO_N_M, get_value, with_value
@@ -30,10 +35,50 @@ from quartercar.damper import build_damper
 from quartercar.model import linear_modes
 from quartercar.road import PRESETS, make_road
 
+from . import units
+
 
 # ---------------------------------------------------------------------------
 # 2. PARAMETER SPEC
 # ---------------------------------------------------------------------------
+
+_UNIT_FIELDS = frozenset({"unit", "scale", "decimals", "minimum", "maximum", "sweep_range"})
+
+
+def _imperial(name, raw, metric_unit, metric_decimals):
+    """One unit field of a metric spec, in imperial units."""
+
+    factor = units.factor(metric_unit)
+
+    if name == "unit":
+        return units.label(metric_unit)
+
+    if name == "scale":
+        return raw * factor
+
+    if name == "decimals":
+        return units.decimals(metric_unit, raw)
+
+    if name in ("minimum", "maximum"):
+        return raw * factor if math.isfinite(raw) else raw
+
+    if name == "sweep_range":
+        if raw is None:
+            return None
+
+        start, stop, step = (value * factor for value in raw)
+        step = units.nice_step(step)
+        places = units.places_for(step)
+        start = round(round(start / step) * step, places)
+        stop = round(round(stop / step) * step, places)
+
+        if raw[0] > 0 and start <= 0:
+            start = step
+
+        return (start, max(stop, start + step), step)
+
+    return raw
+
 
 @dataclass(frozen=True)
 class ParamSpec:
@@ -68,6 +113,31 @@ class ParamSpec:
     # Optional custom access (used by the damping scale)
     getter: Optional[Callable] = None
     setter: Optional[Callable] = None
+
+    def __getattribute__(self, name):
+
+        if name in _UNIT_FIELDS:
+            raw = object.__getattribute__(self, name)
+            metric_unit = object.__getattribute__(self, "unit")
+
+            if units.is_imperial() and units.converts(metric_unit):
+                return _imperial(name, raw, metric_unit,
+                                 object.__getattribute__(self, "decimals"))
+
+            if name == "unit":
+                return units.label(raw)         # e.g. "dist" -> "m"
+
+            return raw
+
+        return object.__getattribute__(self, name)
+
+    def copy(self, **changes):
+        """dataclasses.replace on the metric definition (not the shown units)."""
+
+        values = {f.name: object.__getattribute__(self, f.name) for f in fields(self)}
+        values.update(changes)
+
+        return type(self)(**values)
 
     @property
     def name(self):
@@ -182,9 +252,9 @@ PARAMETERS = [
     ),
     ParamSpec(
         "spring_rate", "spring rate", "spring", ("corner", "spring_rate"),
-        unit="lbf/in", scale=LBF_IN, decimals=0, positive=True,
+        unit="N/mm", scale=0.001, decimals=1, positive=True,
         help="Rate of the coil spring itself.",
-        sweep_range=(400, 900, 100),
+        sweep_range=(70, 160, 15),
     ),
 
     # --------------------------------------------------
@@ -193,8 +263,8 @@ PARAMETERS = [
 
     ParamSpec(
         "tire_spring_rate", "tire spring rate", "tire", ("corner", "tire_spring_rate"),
-        short="tire rate", unit="lbf/in", scale=LBF_IN, decimals=0, positive=True,
-        sweep_range=(400, 700, 50),
+        short="tire rate", unit="N/mm", scale=0.001, decimals=1, positive=True,
+        sweep_range=(70, 120, 10),
     ),
     ParamSpec(
         "tire_damping_ratio", "tire damping ratio", "tire", ("corner", "tire_damping_ratio"),
@@ -276,13 +346,13 @@ PARAMETERS = [
     ),
     ParamSpec(
         "length", "length", "road", ("road", "length"),
-        short="road length", unit="m", decimals=3, positive=True, profiles=PRESETS,
+        short="road length", unit="dist", decimals=3, positive=True, profiles=PRESETS,
         help="Length along the road (one strip, for a rumble strip).",
         sweep_range=(0.1, 1.0, 0.1),
     ),
     ParamSpec(
         "pitch", "strip pitch", "road", ("road", "pitch"),
-        unit="m", decimals=3, positive=True, profiles=("rumble strip",),
+        unit="dist", decimals=3, positive=True, profiles=("rumble strip",),
         help="Start-to-start spacing of the strips.",
         sweep_range=(0.2, 1.0, 0.1),
     ),
@@ -443,7 +513,8 @@ def _modal_damping_text(case):
 
 def _damper_pair(case, compression, rebound):
     damper = build_damper(case.corner)
-    return f"{getattr(damper, compression):.0f} / {getattr(damper, rebound):.0f} N*s/m"
+    return (f"{units.show(getattr(damper, compression), 'N·s/m', 0, unit=False)} / "
+            f"{units.show(getattr(damper, rebound), 'N·s/m', 0)}")
 
 
 def _road(case):
@@ -471,13 +542,13 @@ DERIVED = [
     DerivedSpec(
         "wheel_rate", "wheel rate", "spring",
         lambda case: (
-            f"{case.corner.wheel_rate * LBF_IN:.0f} lbf/in  "
+            f"{units.show(case.corner.wheel_rate, 'N/mm', 1)}  "
             f"({case.corner.wheel_rate / 1000:.1f} N/mm)"
         ),
     ),
     DerivedSpec(
         "ride_rate", "ride rate (with tire)", "spring",
-        lambda case: f"{case.corner.ride_rate * LBF_IN:.0f} lbf/in",
+        lambda case: units.show(case.corner.ride_rate, "N/mm", 1),
     ),
     DerivedSpec("frequencies", "natural frequency", "spring", _modes_text),
     DerivedSpec(

@@ -34,6 +34,7 @@ from tkinter import ttk
 
 import numpy as np
 
+from .. import units
 from ..plotting import refresh_road
 from quartercar.road import SHAPES, Feature, make_road, road_features
 from .widgets import FlatButton
@@ -110,7 +111,9 @@ class RoadEditor:
 
         self.texts = {}
 
-        for key, name, unit in (("start", "start", "m"), ("length", "length", "m"),
+        self.unit_labels = {}
+
+        for key, name, unit in (("start", "start", "dist"), ("length", "length", "dist"),
                                 ("height", "height", "mm")):
 
             tk.Label(bar, text=name, font=theme.small, bg=colors.background,
@@ -124,8 +127,9 @@ class RoadEditor:
             entry.bind("<Return>", self._apply_numbers)
             entry.bind("<FocusOut>", self._apply_numbers)
 
-            tk.Label(bar, text=unit, font=theme.small, bg=colors.background,
-                     fg=colors.ink_secondary).pack(side="left", padx=(px(2), px(10)))
+            self.unit_labels[key] = tk.Label(bar, text=units.label(unit), font=theme.small,
+                                             bg=colors.background, fg=colors.ink_secondary)
+            self.unit_labels[key].pack(side="left", padx=(px(2), px(10)))
 
             self.texts[key] = text
 
@@ -142,6 +146,9 @@ class RoadEditor:
 
         self.custom_button.set_active(custom)
 
+        for key, label in self.unit_labels.items():
+            label.configure(text=units.label("mm" if key == "height" else "dist"))
+
         if not features:
             self.feature_name.configure(text="no features")
             for text in self.texts.values():
@@ -157,9 +164,18 @@ class RoadEditor:
                                     if len(features) > 1 else owner)
 
         self.shape_box.set(feature.shape)
-        self.texts["start"].set(f"{feature.start:.3f}")
-        self.texts["length"].set(f"{feature.length:.3f}")
-        self.texts["height"].set(f"{feature.height * 1000:.1f}")
+        for key, text in self._shown(feature).items():
+            self.texts[key].set(text)
+
+    @staticmethod
+    def _shown(feature):
+        """The bar's text for a feature, in the current units."""
+
+        return dict(
+            start=units.show(feature.start, "dist", 3, unit=False),
+            length=units.show(feature.length, "dist", 3, unit=False),
+            height=units.show(feature.height, "mm", 1, unit=False),
+        )
 
     def _apply_numbers(self, _event=None):
 
@@ -178,11 +194,12 @@ class RoadEditor:
                                 error=True)
             return
 
-        unchanged = (f"{start:.3f}", f"{length:.3f}", f"{height:.1f}") == (
-            f"{feature.start:.3f}", f"{feature.length:.3f}", f"{feature.height * 1000:.1f}")
+        typed = {key: self.texts[key].get().strip() for key in ("start", "length", "height")}
 
-        if not unchanged:
-            self.edit(self.selected, centre=start + length / 2, height=height / 1000,
+        if typed != self._shown(feature):
+            xs, hs = units.scale("dist"), units.scale("mm")
+            start, length, height = start / xs, length / xs, height / hs
+            self.edit(self.selected, centre=start + length / 2, height=height,
                       length=length)
             self.app.draw_view()
 
@@ -316,12 +333,14 @@ class RoadEditor:
         index = self._node_at(event)
 
         if event.button == 3:
-            self._menu(index, event.xdata, event.ydata / 1000)
+            self._menu(index, event.xdata / units.scale("dist"),
+                       event.ydata / units.scale("mm"))
             return
 
         if event.dblclick and index is None:
-            height = event.ydata / 1000
-            self.add(event.xdata, "bump", height if abs(height) >= 0.002 else None)
+            height = event.ydata / units.scale("mm")
+            self.add(event.xdata / units.scale("dist"), "bump",
+                     height if abs(height) >= 0.002 else None)
             return
 
         if index is not None:
@@ -347,7 +366,8 @@ class RoadEditor:
         x = min(max(x, x0 - (x1 - x0)), x1 + (x1 - x0))
         height = min(max(height, y0 - (y1 - y0)), y1 + (y1 - y0))
 
-        self.edit(self.dragging, centre=x, height=height / 1000)
+        self.edit(self.dragging, centre=x / units.scale("dist"),
+                  height=height / units.scale("mm"))
         self._redraw_curves()
         self.refresh_bar()
 

@@ -38,9 +38,11 @@ from matplotlib.colors import LinearSegmentedColormap, ListedColormap
 from matplotlib.patches import Rectangle
 
 from quartercar.config import GRAVITY, LBF_IN_TO_N_M
+
+from . import units
 from quartercar.damper import build_damper
 from quartercar.metrics import RANK_METRICS
-from quartercar.road import describe, make_road, surface_outline
+from quartercar.road import hole_drop, make_road, surface_outline
 
 
 # ---------------------------------------------------------------------------
@@ -396,10 +398,40 @@ class RoadPlot:
 
     profile_ax: object
     velocity_ax: object
-    window: tuple = (0.0, 3.0)                      # x range shown (m)
-    nodes: np.ndarray = None                        # feature points: (x m, height mm)
+    window: tuple = (0.0, 3.0)                      # x range shown (m, SI)
+    nodes: np.ndarray = None                        # feature points, display units (units.py)
     artists: dict = field(default_factory=dict)
     palette: PlotPalette = GRAY_PLOT                # colors it was drawn with
+
+
+def describe(params, road):
+    """One line about the road, for plot titles (quartercar.road.describe in the current units)."""
+
+    def mm(value):
+        return units.show(value, "mm", 1)
+
+    def dist(value):
+        return units.show(value, "dist", 2)
+
+    speed = f"at {units.show(params.speed, 'km/h')}"
+
+    if params.profile == "custom":
+        count = len(road.features)
+        return (f"custom: {count} feature{'s' * (count != 1)} over "
+                f"{dist(road.end - road.start)} {speed}")
+
+    if params.profile == "ditch":
+        drop = hole_drop(params.length, params.height, road.tire_radius)
+        return (f"ditch: {mm(params.height)} deep x {dist(params.length)} wide "
+                f"{speed}, wheel drops {mm(drop)}")
+
+    if params.profile == "rumble strip":
+        return (f"rumble strip: {params.count} x {mm(params.height)} strips, "
+                f"{dist(params.length)} long every {dist(params.pitch)} {speed} "
+                f"({params.speed / params.pitch:.1f} Hz)")
+
+    return (f"{params.profile}: {mm(params.height)} x {dist(params.length)} {speed} "
+            f"({params.length / params.speed * 1000:.1f} ms)")
 
 
 def road_window(road):
@@ -425,6 +457,9 @@ def refresh_road(plot, road, selected=None, rescale=False, palette=None):
 
     artists = plot.artists
 
+    # Display units: x along the road (m / ft), heights (mm / in)
+    xs, hs = units.scale("dist"), units.scale("mm")
+
     if rescale:
         plot.window = road_window(road)
 
@@ -441,23 +476,23 @@ def refresh_road(plot, road, selected=None, rescale=False, palette=None):
     walls = []
     for feature in features:
         if feature.shape == "hole":
-            depth = feature.height * 1000
-            walls += [(feature.start, 0), (feature.start, depth), (feature.end, depth),
-                      (feature.end, 0), (np.nan, np.nan)]
+            depth = feature.height * hs
+            walls += [(feature.start * xs, 0), (feature.start * xs, depth),
+                      (feature.end * xs, depth), (feature.end * xs, 0), (np.nan, np.nan)]
 
     walls = np.array(walls).reshape(-1, 2)
     artists["walls"].set_data(walls[:, 0], walls[:, 1])
 
-    artists["profile"].set_data(positions, z * 1000)
+    artists["profile"].set_data(positions * xs, z * hs)
 
     if artists.get("fill") is not None:
         artists["fill"].remove()
-    artists["fill"] = plot.profile_ax.fill_between(positions, z * 1000, 0, color=palette.road_fill,
-                                                   linewidth=0, zorder=1)
+    artists["fill"] = plot.profile_ax.fill_between(positions * xs, z * hs, 0,
+                                                   color=palette.road_fill, linewidth=0, zorder=1)
 
-    artists["velocity"].set_data(positions, slope * speed)
+    artists["velocity"].set_data(positions * xs, units.value(slope * speed, "m/s"))
 
-    plot.nodes = np.array([(f.centre, f.height * 1000) for f in features]).reshape(-1, 2)
+    plot.nodes = np.array([(f.centre * xs, f.height * hs) for f in features]).reshape(-1, 2)
     artists["nodes"].set_data(plot.nodes[:, 0], plot.nodes[:, 1])
 
     chosen = plot.nodes[[selected]] if selected is not None and selected < len(plot.nodes) else []
@@ -467,12 +502,12 @@ def refresh_road(plot, road, selected=None, rescale=False, palette=None):
     if rescale:
 
         # Leave room above and below the road, to drag points and add bumps or dips
-        heights = np.concatenate([z * 1000, plot.nodes[:, 1], [0.0]])
-        room = max(5.0, 0.6 * np.abs(heights).max())
+        heights = np.concatenate([z * hs, plot.nodes[:, 1], [0.0]])
+        room = max(0.005 * hs, 0.6 * np.abs(heights).max())
         low, high = min(heights.min(), -room), max(heights.max(), room)
         margin = 0.15 * (high - low)
 
-        plot.profile_ax.set_xlim(*plot.window)
+        plot.profile_ax.set_xlim(plot.window[0] * xs, plot.window[1] * xs)
         plot.profile_ax.set_ylim(low - margin, high + margin)
 
         plot.velocity_ax.relim()
@@ -528,15 +563,15 @@ def plot_road(fig, case, selected=None, palette=GRAY_PLOT, sketch=None, tire_rad
 
         profile_ax.axhline(0, color=palette.axis, linewidth=0.8, zorder=0)
         profile_ax.set_title(f"road  |  {describe(case.road, road)}" if road else "road")
-        profile_ax.set_ylabel("height (mm)")
+        profile_ax.set_ylabel(f"height ({units.label('mm')})")
         profile_ax.tick_params(labelbottom=False)
 
         velocity_ax.axhline(0, color=palette.axis, linewidth=0.8)
-        velocity_ax.set_ylabel("m/s")
-        velocity_ax.set_xlabel("distance from the car's start (m)")
+        velocity_ax.set_ylabel(units.label("m/s"))
+        velocity_ax.set_xlabel(f"distance from the car's start ({units.label('dist')})")
         velocity_ax.set_title(
-            f"vertical road velocity at {case.road.speed * 3.6:.0f} km/h"
-            + (f"  |  peak {road.peak_velocity():.2f} m/s" if road else "")
+            f"vertical road velocity at {units.show(case.road.speed, 'km/h')}"
+            + (f"  |  peak {units.show(road.peak_velocity(), 'm/s', 2)}" if road else "")
         )
 
         refresh_road(plot, road, selected, rescale=True)
