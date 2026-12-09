@@ -20,6 +20,8 @@ One unit system for the whole tool: metric or imperial.
 #       ...
 #
 #   Units not in the table (g, deg, Hz, s, %, ratios) are the same in both.
+#   So is m²: ClA and CdA are quoted in m² (or as plain "Cl", "Cd") by the
+#   aero team in either system, never in ft².
 #
 #   Usage:
 #       units.show(0.075, "mm")        -> "2.953 in"   (SI value in)
@@ -83,7 +85,6 @@ IMPERIAL = {
     "Nm/deg": ("lbf·ft/deg", 0.73756215, lambda d: d),
     "kg·m²": ("lb·ft²", 23.730360, lambda d: d),
     "kg/m³": ("lb/ft³", 0.062427961, lambda d: d + 2),
-    "m²": ("ft²", 10.763910, lambda d: d),
     "m/s": ("in/s", 1 / 0.0254, lambda d: max(d - 2, 1)),
     "N·s/m": ("lbf·s/in", 0.0057101471, lambda d: d + 2),
     "dist": ("ft", 1 / 0.3048, lambda d: max(d - 1, 0)),

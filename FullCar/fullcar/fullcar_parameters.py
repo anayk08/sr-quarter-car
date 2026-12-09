@@ -44,7 +44,7 @@ import functools
 import math
 from dataclasses import replace
 
-from quartercar.config import GRAVITY, get_value, with_value
+from quartercar.config import GRAVITY, LBF_IN_TO_N_M, get_value, with_value
 from quartercar.damper import build_damper
 from quartercar.road import make_road
 
@@ -65,7 +65,7 @@ AXLE_CORNERS = {"front": ("front_left", "front_right"), "rear": ("rear_left", "r
 SECTIONS_FC = [
     "chassis",
     "roll",
-    "corner mass",
+    "weight",
     "spring",
     "tire",
     "damper",
@@ -92,16 +92,16 @@ CHASSIS = [
         sweep_range=(1500, 1600, 25),
     ),
     ParamSpec(
-        "front_track", "front track", "chassis", ("car", "front_track"),
-        unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
-        column="front", row="track",
+        "front_track", "front track width", "chassis", ("car", "front_track"),
+        short="front track", unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
+        column="front", row="track width",
         help="Center to center of the front tires.",
         sweep_range=(1150, 1270, 30),
     ),
     ParamSpec(
-        "rear_track", "rear track", "chassis", ("car", "rear_track"),
-        unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
-        column="rear", row="track",
+        "rear_track", "rear track width", "chassis", ("car", "rear_track"),
+        short="rear track", unit="mm", scale=MM, decimals=0, positive=True, maximum=3000,
+        column="rear", row="track width",
         help="Center to center of the rear tires.",
         sweep_range=(1150, 1270, 30),
     ),
@@ -148,19 +148,19 @@ ROLL = [
         sweep_range=(0, 900, 150),
     ),
     ParamSpec(
-        "front_roll_centre", "front roll center height", "roll", ("car", "front_roll_centre"),
-        short="front RC", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
-        column="front", row="roll center height",
+        "front_roll_centre", "front roll center height (RCH)", "roll", ("car", "front_roll_centre"),
+        short="front RCH", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
+        column="front", row="RCH (roll center height)",
         help="Above the ground. The lateral force at the roll center goes straight "
              "into the tires (geometric load transfer); only the arm from the roll "
              "center to the CG rolls the body.",
         sweep_range=(10, 60, 10),
     ),
     ParamSpec(
-        "rear_roll_centre", "rear roll center height", "roll", ("car", "rear_roll_centre"),
-        short="rear RC", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
-        column="rear", row="roll center height",
-        help="Above the ground. See the front roll center height.",
+        "rear_roll_centre", "rear roll center height (RCH)", "roll", ("car", "rear_roll_centre"),
+        short="rear RCH", unit="mm", scale=MM, decimals=1, minimum=-500, maximum=1000,
+        column="rear", row="RCH (roll center height)",
+        help="Above the ground. See the front RCH.",
         sweep_range=(10, 60, 10),
     ),
 ]
@@ -168,15 +168,18 @@ ROLL = [
 
 AERO = [
     ParamSpec(
-        "lift_area", "downforce coefficient ClA", "aero", ("drive", "lift_area"),
+        "lift_area", "ClA (downforce)", "aero", ("drive", "lift_area"),
         short="ClA", unit="m²", decimals=2, minimum=-5, maximum=20,
-        help="Whole car. Downforce = 0.5 x air density x ClA x speed². Negative = lift.",
+        help="Whole car, Cl x frontal area (the aero team's \"Cl\" / \"CL*A\"). "
+             "Downforce (DF) = 0.5 x air density x ClA x speed². Negative = lift. "
+             "In m² in both unit systems, as the aero team quotes it.",
         sweep_range=(2.0, 4.0, 0.5),
     ),
     ParamSpec(
-        "drag_area", "drag coefficient CdA", "aero", ("drive", "drag_area"),
+        "drag_area", "CdA (drag)", "aero", ("drive", "drag_area"),
         short="CdA", unit="m²", decimals=2, minimum=0, maximum=10,
-        help="Whole car. Drag = 0.5 x air density x CdA x speed², at CG height.",
+        help="Whole car, Cd x frontal area. Drag = 0.5 x air density x CdA x speed², "
+             "applied at CG height. In m² in both unit systems.",
         sweep_range=(0.8, 1.8, 0.25),
     ),
     ParamSpec(
@@ -184,9 +187,13 @@ AERO = [
         unit="kg/m³", decimals=3, positive=True, maximum=2,
     ),
     ParamSpec(
-        "aero_balance", "aero balance (% front)", "aero", ("drive", "aero_balance"),
-        short="aero balance", unit="%", scale=100, decimals=1, minimum=0, maximum=100,
-        help="Front axle share of the downforce, split equally left / right.",
+        "aero_balance", "CoNL (aero balance)", "aero", ("drive", "aero_balance"),
+        short="CoNL", unit="%F", scale=100, decimals=1, minimum=0, maximum=100,
+        help="Center of Normal Loads, as the aero team defines it: the share of the aero "
+             "load on the front axle (100 %F = all on the front). Split equally left / "
+             "right. The model takes it as the front share of the downforce and applies "
+             "the drag at CG height on top, so it slightly double-counts the drag's "
+             "pitch moment that a CFD CoNL already includes. SR-18 target: 50 ±3.5 %F.",
         sweep_range=(42.5, 52.5, 2.5),
     ),
 ]
@@ -204,21 +211,21 @@ DRIVE = [
     ParamSpec(
         "tractive_force", "tractive force", "drive & tire", ("drive", "tractive_force"),
         unit="N", decimals=0, minimum=-20000, maximum=20000,
-        help="Whole car, at the tires. Split front / rear by the drive torque split "
+        help="Whole car, at the tires. Split front / rear by the torque split "
              "(or the brake bias when negative), equally left / right. Negative = braking. "
              "Only used in tractive force mode.",
         sweep_range=(1000, 4000, 500),
     ),
     ParamSpec(
-        "drive_split", "drive torque split (front)", "drive & tire", ("drive", "drive_split"),
-        short="drive split", unit="%", scale=100, decimals=0, minimum=0, maximum=100,
-        help="Front axle share of the drive torque. 0 % = rear-wheel drive, "
-             "50 % = equal four-wheel drive.",
+        "drive_split", "torque split", "drive & tire", ("drive", "drive_split"),
+        short="torque split", unit="%F", scale=100, decimals=0, minimum=0, maximum=100,
+        help="Front axle share of the drive torque. 0 %F = rear-wheel drive, "
+             "50 %F = equal four-wheel drive. SR-18: 30 %F (\"30-70 torque split\").",
         sweep_range=(0, 50, 10),
     ),
     ParamSpec(
-        "brake_bias", "brake bias (front)", "drive & tire", ("drive", "brake_bias"),
-        short="brake bias", unit="%", scale=100, decimals=0, minimum=0, maximum=100,
+        "brake_bias", "brake bias", "drive & tire", ("drive", "brake_bias"),
+        short="brake bias", unit="%F", scale=100, decimals=0, minimum=0, maximum=100,
         help="Front axle share of the brake torque (braking runs: negative tractive "
              "force). The SR-18 balance bar adjusts about ±12.5 % around nominal.",
         sweep_range=(65, 85, 5),
@@ -306,51 +313,218 @@ def _set_axle(corners, sub_path, case, value):
     return case
 
 
+# The team's names for the quarter-car corner inputs: key -> (label, short, help or None)
+AXLE_NAMES = {
+    "static_ride_height": (
+        "ride height (to undertray)", "ride height",
+        "Ground to the undertray at this axle, static, with driver. "
+        "SR-18: 1 in. The design limit 'min ride height' is the same height "
+        "(0 = undertray on the ground).",
+    ),
+    "LSC_ratio": ("LSC (low-speed compression)", "LSC", None),
+    "HSC_ratio": ("HSC (high-speed compression)", "HSC", None),
+    "LSR_ratio": ("LSR (low-speed rebound)", "LSR", None),
+    "HSR_ratio": ("HSR (high-speed rebound)", "HSR", None),
+}
+
+SECTION_NAMES = {"ride height & downforce": RIDE_HEIGHT_SECTION, "corner mass": "weight"}
+
+
+def _set_unsprung(corners, case, value):
+    """
+    Unsprung mass of an axle's wheels. The axle's weight stays the same
+    (sprung mass gives way), as on the scales: moving mass outboard does
+    not change what the car weighs.
+    """
+
+    for corner in corners:
+        old = get_value(case, ("car", corner))
+        case = with_value(case, ("car", corner),
+                          replace(old, unsprung_mass=value,
+                                  sprung_mass=old.sprung_mass - (value - old.unsprung_mass)))
+
+    return case
+
+
 def _axle_spec(spec, axle):
     """One axle's copy of a quarter-car corner spec (both wheels of the axle)."""
 
     label = spec.label.replace("(this corner)", "").replace(" on this corner", "").strip()
+    short = spec.name.replace("(this corner)", "").strip()
+    help = spec.help
+
+    if spec.key in AXLE_NAMES:
+        label, short, new_help = AXLE_NAMES[spec.key]
+        help = new_help or help
+
     row = label.split(" (")[0] if label.endswith(")") else label
     corners = AXLE_CORNERS[axle]
     sub_path = spec.path[1:]
 
-    help = spec.help
-    if spec.key == "sprung_mass":
-        help = ("One corner's share of chassis + driver (one wheel). "
-                "The four corners set the CG position.")
+    setter = functools.partial(_set_axle, corners, sub_path)
+    if spec.key == "unsprung_mass":
+        setter = functools.partial(_set_unsprung, corners)
+        help = ("Wheel + tire + upright + hub + brake (+ in-hub motor) of one corner. "
+                "Changing it keeps the total weight and %F: the sprung mass gives way.")
 
     return spec.copy(
         key=f"{axle}_{spec.key}",
         label=f"{axle} {label}",
         path=(),
-        short=f"{axle} {spec.name.replace('(this corner)', '').strip()}",
+        short=f"{axle} {short}",
         column=axle,
         row=row,
         help=help,
-        section=RIDE_HEIGHT_SECTION if spec.section == "ride height & downforce" else spec.section,
+        section=SECTION_NAMES.get(spec.section, spec.section),
         getter=functools.partial(_get_axle, corners, sub_path),
-        setter=functools.partial(_set_axle, corners, sub_path),
+        setter=setter,
     )
 
 
-CORNER_PARAMETERS_FC = [
-    _axle_spec(spec, axle)
-    for spec in PARAMETERS if spec.path[0] == "corner" and spec.key != "downforce"
-    for axle in AXLES
+# ------------------------------------------------
+# Weight: total + %F front, as on the scales (the corner sprung masses follow)
+# ------------------------------------------------
+
+def _front_weight(car):
+    return sum(c.sprung_mass + c.unsprung_mass for c in car.corners[:2])
+
+
+def front_share(car):
+    """Front axle share of the total weight (static, %F / 100)."""
+
+    return _front_weight(car) / car.mass
+
+
+def with_weight(case, total, share):
+    """
+    Corner sprung masses for a total weight (kg, car + driver) and a front
+    share, keeping the unsprung masses. Each axle's sprung mass is split
+    equally left / right.
+    """
+
+    car = case.car
+    axles = {"front": total * share, "rear": total * (1 - share)}
+
+    for axle, axle_mass in axles.items():
+        left, right = AXLE_CORNERS[axle]
+        unsprung = getattr(car, left).unsprung_mass + getattr(car, right).unsprung_mass
+        sprung = (axle_mass - unsprung) / 2
+
+        for corner in (left, right):
+            car = replace(car, **{corner: replace(getattr(car, corner), sprung_mass=sprung)})
+
+    return replace(case, car=car)
+
+
+WEIGHT = [
+    ParamSpec(
+        "total_weight", "total weight (with driver)", "weight", (),
+        short="total weight", unit="kg", decimals=2, positive=True, maximum=2000,
+        help="Whole car + driver, on the scales (sprung + unsprung). SR-18: 641.9 lb. "
+             "The corner sprung masses follow from this, the %F and the unsprung masses.",
+        sweep_range=(270, 310, 10),
+        getter=lambda case: case.car.mass,
+        setter=lambda case, value: with_weight(case, value, front_share(case.car)),
+    ),
+    ParamSpec(
+        "weight_front", "weight distribution", "weight", (),
+        short="weight %F", unit="%F", scale=100, decimals=1, minimum=0, maximum=100,
+        help="Static front axle share of the total weight. Sets the CG position "
+             "along the wheelbase. SR-18: 52.3 %F.",
+        sweep_range=(48, 56, 2),
+        getter=lambda case: front_share(case.car),
+        setter=lambda case, value: with_weight(case, case.car.mass, value),
+    ),
 ]
 
+
+# ------------------------------------------------
+# Tire pressure: picks the tire spring rate the SSB slides give for it
+# ------------------------------------------------
+
+# Tire spring rate (lbf/in) by pressure, 16x7.5-10 R20 (SR-18 Inboard DDR, SSB front bellcrank)
+TIRE_RATES_LBF_IN = {"8 psi": 412.0, "10 psi": 493.0, "12 psi": 548.0}
+CUSTOM_PRESSURE = "custom"
+
+TIRE_RATE_KEYS = ("front_tire_spring_rate", "rear_tire_spring_rate")
+
+
+def _get_pressure(case):
+
+    rates = [corner.tire_spring_rate / LBF_IN_TO_N_M for corner in case.car.corners]
+
+    for pressure, rate in TIRE_RATES_LBF_IN.items():
+        if all(abs(value - rate) < 0.5 for value in rates):
+            return pressure
+
+    return CUSTOM_PRESSURE
+
+
+def _set_pressure(case, pressure):
+
+    if pressure not in TIRE_RATES_LBF_IN:
+        return case
+
+    rate = TIRE_RATES_LBF_IN[pressure] * LBF_IN_TO_N_M
+
+    for corners in AXLE_CORNERS.values():
+        case = _set_axle(corners, ("tire_spring_rate",), case, rate)
+
+    return case
+
+
+TIRE_PRESSURE = ParamSpec(
+    "tire_pressure", "tire pressure", "tire", (),
+    choices=(*TIRE_RATES_LBF_IN, CUSTOM_PRESSURE),
+    fills=TIRE_RATE_KEYS,
+    help="Fills in the tire spring rates measured at that pressure "
+         "(8 psi 412, 10 psi 493, 12 psi 548 lbf/in; SR-18 Inboard DDR). "
+         "Type another rate and this shows custom.",
+    getter=_get_pressure,
+    setter=_set_pressure,
+)
+
+
+def _corner_parameters():
+
+    specs = [
+        _axle_spec(spec, axle)
+        for spec in PARAMETERS
+        if spec.path[0] == "corner" and spec.key not in ("downforce", "sprung_mass")
+        for axle in AXLES
+    ]
+
+    # The pressure picker goes just above the tire spring rates
+    first_tire = next(i for i, spec in enumerate(specs) if spec.key in TIRE_RATE_KEYS)
+    specs.insert(first_tire, TIRE_PRESSURE)
+
+    return specs
+
+
+CORNER_PARAMETERS_FC = _corner_parameters()
+
 _ROAD_SPECS = [spec for spec in PARAMETERS if spec.path[0] == "road"]
+
+
+def _limit_spec(spec):
+    if spec.key == "min_ride_height":
+        return spec.copy(label="min ride height (undertray)", short="min ride height",
+                         help="Lowest allowed undertray height at any corner over the run. "
+                              "0 = scraping.")
+    return spec
+
 
 PARAMETERS_FC = [
     *CHASSIS,
     *ROLL,
+    *WEIGHT,
     *CORNER_PARAMETERS_FC,
     *AERO,
     *DRIVE,
     *CORNERING,
     BUMP_SIDE,
     *_ROAD_SPECS,
-    *[spec for spec in PARAMETERS if spec.path[0] not in ("corner", "road")],
+    *[_limit_spec(spec) for spec in PARAMETERS if spec.path[0] not in ("corner", "road")],
 ]
 
 PARAMETER_BY_KEY_FC = {spec.key: spec for spec in PARAMETERS_FC}
@@ -494,8 +668,9 @@ def _axles(case, value, metric_unit, decimals=0):
     return f"F {text(_front(case))}  |  R {text(_rear(case))} {units.label(metric_unit)}"
 
 
-def _whole_car_text(case):
-    return f"{units.show(case.car.mass, 'kg')}  (sprung {units.show(case.car.sprung_mass, 'kg', 1)})"
+def _sprung_text(case):
+    return (_axles(case, "sprung_mass", "kg", 1)
+            + f"  (total {units.show(case.car.sprung_mass, 'kg', 1, unit=False)})")
 
 
 def _cg_text(case):
@@ -506,7 +681,7 @@ def _cg_text(case):
     return (
         f"{units.show(car.cg_to_front, 'mm', 0, unit=False)} / "
         f"{units.show(car.cg_to_rear, 'mm')}  "
-        f"(front {100 * front / car.mass:.1f} %)"
+        f"({100 * front / car.mass:.1f} %F)"
     )
 
 
@@ -551,7 +726,7 @@ def _roll_gradient_text(case):
 
     hand = _steady(case, GRAVITY)
 
-    return f"{math.degrees(hand['roll']):.2f} deg/g  |  LLTD {100 * hand['lltd']:.1f} % front"
+    return f"{math.degrees(hand['roll']):.2f} deg/g  |  LLTD {100 * hand['lltd']:.1f} %F"
 
 
 def _cornering_text(case):
@@ -681,7 +856,7 @@ def _aero_sink_text(case):
 def traction_limit(case):
     """
     Largest acceleration (m/s^2) before a tire saturates, at rest (no aero),
-    with the drive torque split, and the axle that limits it. Each wheel of
+    with the torque split, and the axle that limits it. Each wheel of
     the front axle gets split / 2 of the force (rear: (1 - split) / 2); load
     transfer ms a (h - R) / L comes off the front axle. Wheel inertia ignored.
     """
@@ -733,7 +908,7 @@ def _road_timing_text(case):
 DERIVED_FC = [
     DerivedSpec(
         "cg_position", "CG to front / rear axle", "chassis", _cg_text,
-        help="a / b, from the corners' sprung masses. Front share of the weight in brackets.",
+        help="a / b, from the weight distribution. %F of the total weight in brackets.",
     ),
     DerivedSpec(
         "inertias", "inertias used", "chassis", _inertia_text,
@@ -756,8 +931,9 @@ DERIVED_FC = [
              "higher front roll center = more LLTD = more understeer.",
     ),
     DerivedSpec(
-        "whole_car", "whole car", "corner mass", _whole_car_text,
-        help="Sanity check: should be close to car + driver mass.",
+        "sprung_per_corner", "sprung mass per corner", "weight", _sprung_text,
+        help="Each corner's share of chassis + driver, from the total weight, "
+             "the %F and the unsprung masses.",
     ),
     DerivedSpec(
         "wheel_rate", "wheel rate", "spring",
@@ -798,7 +974,7 @@ DERIVED_FC = [
     DerivedSpec(
         "ride_height_at_speed", "ride height at road speed", RIDE_HEIGHT_SECTION,
         _ride_height_text,
-        help="Static ride height less the aero sink at the road speed.",
+        help="Static ride height (to undertray) less the aero sink at the road speed.",
     ),
     DerivedSpec(
         "aero_loads", "aero at road speed", "aero", _aero_text,
@@ -810,7 +986,7 @@ DERIVED_FC = [
     ),
     DerivedSpec(
         "traction_limit", "traction-limited accel (est.)", "drive & tire", _traction_text,
-        help="With the drive torque split: the axle whose tires reach their peak "
+        help="With the torque split: the axle whose tires reach their peak "
              "mu first (after load transfer) limits it. No aero, wheel inertia ignored.",
     ),
     DerivedSpec(
@@ -840,4 +1016,15 @@ _FORM_KEYS = {"mode": "drive_mode"}
 def check_case_fc(case):
     """Input problems by form key (ModelRegistry.check_case)."""
 
-    return {_FORM_KEYS.get(name, name): message for name, message in check_case(case).items()}
+    problems = {_FORM_KEYS.get(name, name): message for name, message in check_case(case).items()}
+
+    # The corner sprung masses come from weight, %F and unsprung: say which input to fix
+    for axle in AXLES:
+        corners = [getattr(case.car, name) for name in AXLE_CORNERS[axle]]
+        if any(corner.sprung_mass <= 0 for corner in corners):
+            message = (f"the {axle} unsprung masses weigh more than the {axle} axle's share "
+                       f"of the total weight")
+            problems.setdefault("weight_front", message)
+            problems.setdefault(f"{axle}_unsprung_mass", message)
+
+    return problems

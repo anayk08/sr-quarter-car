@@ -140,7 +140,7 @@ class FullCarApp(QuarterCarApp):
         metrics = evaluation.metrics
 
         if math.isfinite(metrics.lltd):
-            return (f"LLTD {metrics.lltd * 100:.1f} % F, "
+            return (f"LLTD {metrics.lltd * 100:.1f} %F, "
                     f"{math.degrees(metrics.roll_gradient):.2f} deg/g")
 
         accel = metrics.max_longitudinal_acceleration / GRAVITY
@@ -170,7 +170,7 @@ class FullCarApp(QuarterCarApp):
         share = drive.drive_split if drive.tractive_force >= 0 else drive.brake_bias
         what = "split" if drive.tractive_force >= 0 else "bias"
         text = (f"{verb} {units.show(abs(drive.tractive_force), 'N')} "
-                f"({what} {share * 100:.0f} % F){turn}")
+                f"({what} {share * 100:.0f} %F){turn}")
 
         if math.isfinite(metrics.time_to_75m):
             return f"{text}, 0-75 m {metrics.time_to_75m:.2f} s"
@@ -202,7 +202,7 @@ class FullCarApp(QuarterCarApp):
         drive = evaluation.case.drive
 
         if math.isfinite(metrics.lltd):
-            return (f"LLTD {metrics.lltd * 100:.1f} % F | roll "
+            return (f"LLTD {metrics.lltd * 100:.1f} %F | roll "
                     f"{math.degrees(metrics.roll_gradient):.2f} deg/g | transfer "
                     f"F {units.show(metrics.front_load_transfer, 'N', unit=False)} / "
                     f"R {units.show(metrics.rear_load_transfer, 'N')}")
@@ -266,9 +266,9 @@ class FullCarApp(QuarterCarApp):
 
     def input_note(self, case):
 
-        # A whole-car mass typed in by mistake is the most likely input error
-        if max(c.sprung_mass for c in case.car.corners) > 150:
-            return " - note: sprung masses are one corner's share, not the whole car"
+        # A weight typed in the wrong units is the most likely input error
+        if not 120 < case.car.mass < 600:
+            return " - note: total weight is car + driver (about 290 kg / 640 lb for SR-18)"
 
         return ""
 

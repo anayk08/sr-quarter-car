@@ -243,6 +243,9 @@ class ParameterForm:
 
         text.trace_add("write", self._changed)
 
+        if spec.fills:
+            entry.bind("<<ComboboxSelected>>", lambda _event, key=spec.key: self._fill_from(key))
+
         if new_line and spec.help:
             Tooltip(label, self.theme, spec.help)
 
@@ -346,6 +349,30 @@ class ParameterForm:
 
         return {}
 
+    def _fill_from(self, key):
+        """A drop-down with `fills` was picked: put what it sets in those boxes."""
+
+        spec = self.rows[key].spec
+        case = spec.set(self.preview_case(), self.rows[key].text.get())
+
+        for filled in spec.fills:
+            if filled in self.rows:
+                self._show(filled, self.rows[filled].spec.get(case))
+
+    def _sync_pickers(self, case):
+        """A box a drop-down fills was typed over: the drop-down now reads what the case is."""
+
+        self._loading = True
+
+        try:
+            for row in self.rows.values():
+                if row.spec.fills:
+                    current = row.spec.get(case)
+                    if row.text.get() != current:
+                        row.text.set(current)
+        finally:
+            self._loading = False
+
     def refresh(self):
         """Re-check every box, color the bad ones, update the derived values."""
 
@@ -354,6 +381,7 @@ class ParameterForm:
         values, errors = self._parse()
         case = self._case_from(values)
         errors.update(self._cross_check(case))
+        self._sync_pickers(case)
 
         colors = self.theme.colors
 

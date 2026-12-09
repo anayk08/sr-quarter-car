@@ -109,6 +109,7 @@ class ParamSpec:
     # Non-numeric inputs (the half car's drive mode and initial speed)
     choices: tuple = ()                   # text values: the form shows a drop-down list
     optional: bool = False                # a blank box = None (e.g. "same as the road speed")
+    fills: tuple = ()                     # drop-down only: keys whose boxes a pick fills in
 
     # Optional custom access (used by the damping scale)
     getter: Optional[Callable] = None

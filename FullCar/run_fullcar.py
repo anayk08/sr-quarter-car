@@ -50,7 +50,7 @@ def scenario(name, args):
         drive = replace(base.drive, tractive_force=-abs(args.force), initial_speed=args.speed * KPH_TO_M_S,
                         run_time=6.0, brake_bias=bias)
         return replace(base, drive=drive), (f"braking {abs(args.force):.0f} N from {args.speed:.0f} km/h, "
-                                            f"brake bias {bias * 100:.0f} % front")
+                                            f"brake bias {bias * 100:.0f} %F")
 
     if name == "bump":
         case = ride(base, args.speed)
@@ -80,7 +80,7 @@ def scenario(name, args):
 
 SCENARIOS = {
     "launch": "team baseline: 75 m launch from rest at 1200 N (pitch, squat, wheel slip, aero)",
-    "brake": "braking from --speed km/h with --force N and --bias % front (dive, load transfer)",
+    "brake": "braking from --speed km/h with --force N and --bias %F (dive, load transfer)",
     "bump": "12.7 mm bump under all four wheels at --speed km/h (bounce + pitch)",
     "one-side-bump": "the same bump under the left wheels only (roll, pitch and warp)",
     "ditch": "a 20 mm sharp-edged hole under all wheels at --speed km/h",
@@ -130,9 +130,9 @@ def print_results(evaluation, case):
         print(f"roll {math.degrees(evaluation.final_roll):.2f} deg "
               f"({math.degrees(evaluation.roll_gradient):.2f} deg/g), "
               f"lateral load transfer front {evaluation.front_load_transfer:.0f} N, "
-              f"rear {evaluation.rear_load_transfer:.0f} N, LLTD {100 * evaluation.lltd:.1f} % front")
+              f"rear {evaluation.rear_load_transfer:.0f} N, LLTD {100 * evaluation.lltd:.1f} %F")
         print(f"   hand calculation: roll {math.degrees(hand['roll']):.2f} deg, "
-              f"front {hand['front']:.0f} N, rear {hand['rear']:.0f} N, LLTD {100 * hand['lltd']:.1f} %"
+              f"front {hand['front']:.0f} N, rear {hand['rear']:.0f} N, LLTD {100 * hand['lltd']:.1f} %F"
               "  (no aero; model includes it)")
 
     print("\nPASS: every corner within the limits" if evaluation.passed
@@ -151,7 +151,7 @@ def main():
     parser.add_argument("--g", type=float, default=1.5, help="lateral acceleration, g (corner)")
     parser.add_argument("--force", type=float, default=3000.0, help="braking force, N whole car (brake)")
     parser.add_argument("--bias", type=float, default=None,
-                        help="brake bias, %% front (brake; default the baseline's 75)")
+                        help="brake bias, %%F (brake; default the baseline's 75)")
     parser.add_argument("--plot", help="PNG to save (default fullcar_<scenario>.png)")
     parser.add_argument("--units", choices=units.SYSTEMS, default=None,
                         help="units of the app and the saved plot (app default imperial; "

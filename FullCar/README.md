@@ -42,17 +42,31 @@ Same as the half-car app; what the green app shows:
 **Units.** The **imperial / metric** switch at the top right of the
 parameters panel changes every number in the app at once: inputs, derived
 values, results, charts, the sweep and its ranking table, and the CSV
-export. Imperial (the default) is in, lb, lbf, lbf/in, lbf·ft/deg, ft² and
-**mph**; metric is mm, kg, N, N/mm, Nm/deg, m² and km/h. Distance along
+export. Imperial (the default) is in, lb, lbf, lbf/in, lbf·ft/deg and
+**mph**; metric is mm, kg, N, N/mm, Nm/deg and km/h. Distance along
 the road is in ft or m. Switching converts what is in the boxes, so the
 setup stays the same: switching back and forth never changes a value.
-g, deg, Hz, s, % and ratios are the same in both.
+g, deg, Hz, s, %, %F and ratios are the same in both, and so are ClA and
+CdA (m², as the aero team quotes them).
+
+**Names follow the team's design reviews**: CoNL (aero balance, %F),
+ClA / CdA, torque split (%F), brake bias (%F), RCH, track width, ride height
+(to undertray), LSC / HSC / LSR / HSR, LLTD (%F). Every input has a tooltip.
+
+**Weight** is set as on the scales: **total weight (with driver)** and
+**weight distribution (%F)**, plus the unsprung mass per corner. The corner
+sprung masses follow (shown below them). Changing an unsprung mass keeps
+the total weight and %F, as it would on the scales.
+
+**Tire pressure** (8 / 10 / 12 psi) fills in the tire spring rates measured
+at that pressure (412 / 493 / 548 lbf/in, SR-18 Inboard DDR). Typing
+another rate sets it to *custom*.
 
 | Area | Full-car version |
 |---|---|
-| setup tab | Chassis (wheelbase, front / rear track, CG height, pitch and roll inertia: blank = the corner masses as points), roll (anti-roll bar and roll center height, front / rear), then every corner input as a front / rear pair (each sets the left **and** right wheel), aero, drive & tire (including the **drive torque split** and **brake bias**, both % front), cornering (lateral g, when it starts, ramp time) and the road. Derived values: CG position, inertias, longitudinal load transfer, roll stiffness front / rear, roll gradient and LLTD (hand calculation), bounce / pitch / roll and wheel hop / tramp frequencies, modal damping, aero loads and sink, traction limit, steady-state roll and load transfer at the cornering g. |
+| setup tab | Chassis (wheelbase, front / rear track width, CG height, pitch and roll inertia: blank = the corner masses as points), roll (ARB and RCH, front / rear), weight (total, %F, unsprung), then every corner input as a front / rear pair (each sets the left **and** right wheel), tire pressure, aero (ClA, CdA, CoNL), drive & tire (including the **torque split** and **brake bias**, both %F), cornering (lateral g, when it starts, ramp time) and the road. Derived values: CG position, inertias, longitudinal load transfer, roll stiffness front / rear, roll gradient and LLTD (hand calculation), bounce / pitch / roll and wheel hop / tramp frequencies, modal damping, aero loads and sink, traction limit, steady-state roll and load transfer at the cornering g. |
 | road section | **road feature under**: both sides, left side or right side. One side only rolls and warps the car; the other side drives on a flat road. |
-| sweep tab | Front / rear springs, anti-roll bars, damping scales, motion ratios, roll centres, tracks, CG height, lateral g, wheelbase, aero, tractive force, drive split, brake bias, every other corner input per axle. |
+| sweep tab | Front / rear springs, ARBs, damping scales, motion ratios, RCH, track widths, CG height, lateral g, wheelbase, ClA, CoNL, tractive force, total weight, weight %F, torque split, brake bias, every other corner input per axle. |
 | road view | The car from behind (both rear corners, body, CG height, roll centre, bar, which wheels the bump is under, the cornering push) over a top view (wheels, tracks, CG, a / b). |
 | response view | 3 x 3: heave + pitch + roll, suspension travel, body acceleration, ride height, tire load (each for all four corners: front blue, rear orange, left solid, right dashed), lateral load transfer front / rear with a_y (or aero when driving straight), speed + longitudinal accel, wheel slip, damper curves. The worst corner of each panel is labelled. |
 | results | Spring rate F / R, min ride height F / R and body accel F / R (worse wheel of each axle), worst travel, peak roll / pitch with the LLTD and roll gradient when cornering. The summary line names the wheel with the least load and the drive / turn. |
@@ -67,7 +81,7 @@ sweep the front and rear anti-roll bars and rank by LLTD or roll gradient.
 
 A braking study: drive mode *tractive force*, tractive force -3000 N (or
 -675 lbf), initial speed 60 km/h (37 mph), run time 2 s; sweep the brake
-bias from 50 to 75 % front and look at the wheel slip and pitch (dive).
+bias from 65 to 85 %F and look at the wheel slip and pitch (dive).
 
 ## Without the app (command line)
 
@@ -85,7 +99,7 @@ unless `--units imperial` is given.
 | Command | What it runs |
 |---|---|
 | `python run_fullcar.py launch` | team baseline: 75 m launch from rest at 1200 N (pitch, squat, slip, aero) |
-| `python run_fullcar.py brake --speed 50 --force 3000 --bias 65` | braking with 65 % front brake bias: dive, load transfer to the front |
+| `python run_fullcar.py brake --speed 50 --force 3000 --bias 65` | braking with 65 %F brake bias (default: the baseline's 75 %F): dive, load transfer to the front |
 | `python run_fullcar.py bump --speed 50` | 12.7 mm bump under all four wheels (bounce + pitch) |
 | `python run_fullcar.py one-side-bump` | the same bump under the left wheels only (roll, pitch, warp) |
 | `python run_fullcar.py ditch` | 20 mm sharp-edged hole under all wheels |
@@ -99,12 +113,12 @@ saves a 3 x 3 plot. Example (corner):
 
 ```
                                   FL        FR        RL        RR       limit
-compression travel               3.4      12.7       3.6      12.2     25.4 mm
-min ride height                 77.7      63.3      77.0      63.0     75.0 mm
+compression travel               1.6       6.9       2.1       5.9     25.4 mm
+min ride height                 22.4      11.6      21.5      10.8      0.0 mm
 ...
-roll 1.34 deg (0.89 deg/g), lateral load transfer front 429 N, rear 464 N, LLTD 48.0 % front
-   hand calculation: roll 1.34 deg, front 429 N, rear 464 N, LLTD 48.0 %
-FAIL: FR min ride height, RR min ride height
+roll 0.98 deg (0.66 deg/g), lateral load transfer front 380 N, rear 473 N, LLTD 44.5 %F
+   hand calculation: roll 0.98 deg, front 380 N, rear 473 N, LLTD 44.5 %F
+PASS: every corner within the limits
 ```
 
 To change the car, edit `baseline_full_car_case()` in `fullcar/fullcar.py`,
@@ -145,7 +159,9 @@ from the CG, so the body there moves
 zs_i = z + x_i theta + y_i phi
 ```
 
-The CG is where every corner carries its own sprung mass:
+In the app the corner sprung masses come from the total weight, %F and the
+unsprung masses (each axle's sprung mass split equally left / right). The
+CG is where every corner carries its own sprung mass:
 `a = L ms_rear / ms` and, on each axle, `y_left = t ms_right / ms_axle`.
 The corner preloads then balance the body's weight exactly, as in the
 quarter and half car (and as the textbook places the CG with b1..b4).

@@ -174,7 +174,7 @@ def drive_note(case):
     if drive.mode == "tractive force":
         verb = "drive" if drive.tractive_force >= 0 else "brake"
         share = drive.drive_split if drive.tractive_force >= 0 else drive.brake_bias
-        mode = f"{verb} {units.show(abs(drive.tractive_force), 'N')} ({share * 100:.0f} % F)"
+        mode = f"{verb} {units.show(abs(drive.tractive_force), 'N')} ({share * 100:.0f} %F)"
     else:
         mode = "hold speed"
 
@@ -653,7 +653,7 @@ def _plot_cornering(ax, evaluation, palette):
 
     title = f"lateral load transfer ({units.label('N')})"
     if math.isfinite(metrics.lltd):
-        title += f"  |  LLTD {metrics.lltd * 100:.1f} % F"
+        title += f"  |  LLTD {metrics.lltd * 100:.1f} %F"
     ax.set_title(title)
 
 
