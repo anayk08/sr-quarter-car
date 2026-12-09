@@ -6,12 +6,15 @@ cornering (lateral) load.
     from fullcar import baseline_full_car_case, simulate_full_car
     result = simulate_full_car(baseline_full_car_case())
 
+Start the app with:    python run_fullcar.py   (or python -m fullcar)
 Run a scenario with:   python run_fullcar.py --help
 Check the model with:  python verify_fullcar.py
 """
 
 from .fullcar import (
+    BUMP_SIDES,
     CORNERS,
+    DRIVE_MODES,
     SHORT,
     FLAT,
     FullCarCase,
@@ -26,10 +29,13 @@ from .fullcar import (
     simulate_full_car,
     steady_state_cornering,
 )
-from .fullcar_metrics import evaluate_full_car
+from .fullcar_metrics import FullCarEvaluation, FullCarMetrics, evaluate_full_car
+from .registry import FULL_CAR, ModelRegistry
+from .sweep import SweepAxis, run_sweep
 
 __all__ = [
-    "CORNERS", "SHORT", "FLAT",
+    "BUMP_SIDES", "CORNERS", "DRIVE_MODES", "SHORT", "FLAT", "FULL_CAR", "ModelRegistry",
+    "FullCarEvaluation", "FullCarMetrics", "SweepAxis", "run_sweep",
     "FullCarCase", "FullCarModel", "FullCarParams", "FullCarResult",
     "LateralParams", "LongitudinalParams",
     "baseline_full_car_case", "evaluate_full_car",

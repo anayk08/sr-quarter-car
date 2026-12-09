@@ -1,7 +1,8 @@
 """
-Run the full-car model on one scenario: prints the results and saves a plot.
+Start the FSAE full-car suspension design tool, or run one scenario without it.
 
-    python run_fullcar.py                       # list the scenarios
+    python run_fullcar.py                       # the app (window)
+    python run_fullcar.py --help                # list the scenarios
     python run_fullcar.py launch                # SR-18 baseline: 75 m launch at 1200 N
     python run_fullcar.py corner --g 1.5        # steady 1.5 g left turn
     python run_fullcar.py bump --speed 50       # bump under all four wheels at 50 km/h
@@ -12,10 +13,14 @@ Change the car there (or build your own FullCarCase in a script, see README).
 
 import argparse
 import math
+import multiprocessing
 import sys
+from pathlib import Path
 from dataclasses import replace
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from quartercar.config import GRAVITY, KPH_TO_M_S, RoadParams
 
@@ -120,7 +125,7 @@ def print_results(evaluation, case):
         ay = r.lateral_acceleration[-1]
         hand = steady_state_cornering(case.car, case.drive, ay)
         print(f"roll {math.degrees(evaluation.final_roll):.2f} deg "
-              f"({math.degrees(evaluation.roll_gradient) * GRAVITY:.2f} deg/g), "
+              f"({math.degrees(evaluation.roll_gradient):.2f} deg/g), "
               f"lateral load transfer front {evaluation.front_load_transfer:.0f} N, "
               f"rear {evaluation.rear_load_transfer:.0f} N, LLTD {100 * evaluation.lltd:.1f} % front")
         print(f"   hand calculation: roll {math.degrees(hand['roll']):.2f} deg, "
@@ -133,11 +138,12 @@ def print_results(evaluation, case):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Run the full-car model on one scenario.",
+        description="Start the full-car app, or run one scenario without it.",
         epilog="scenarios:\n" + "\n".join(f"  {k:<15s}{v}" for k, v in SCENARIOS.items()),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("scenario", nargs="?", choices=SCENARIOS)
+    parser.add_argument("scenario", nargs="?", choices=SCENARIOS,
+                        help="leave out to start the app")
     parser.add_argument("--speed", type=float, default=50.0, help="km/h (ride, corner and brake scenarios)")
     parser.add_argument("--g", type=float, default=1.5, help="lateral acceleration, g (corner)")
     parser.add_argument("--force", type=float, default=3000.0, help="braking force, N whole car (brake)")
@@ -145,7 +151,8 @@ def main():
     args = parser.parse_args()
 
     if args.scenario is None:
-        parser.print_help()
+        from fullcar.gui.fullcar_app import main as start_app
+        start_app()
         return
 
     path = args.plot or f"fullcar_{args.scenario}.png"
@@ -171,4 +178,8 @@ def main():
 
 
 if __name__ == "__main__":
+
+    # Needed for the sweep's worker processes on Windows (and frozen builds)
+    multiprocessing.freeze_support()
+
     main()

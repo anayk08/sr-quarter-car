@@ -117,6 +117,7 @@ CORNERS = ("front_left", "front_right", "rear_left", "rear_right")
 SHORT = ("FL", "FR", "RL", "RR")
 
 DRIVE_MODES = ("hold speed", "tractive force")
+BUMP_SIDES = ("both sides", "left side", "right side")
 
 SLIP_MIN_SPEED = 1.0        # m/s, slip denominator floor (a car at rest)
 BRAKE_FADE_SPEED = 0.05     # m/s of wheel rim speed: braking torque fades out below this
@@ -313,16 +314,26 @@ class FullCarCase:
     """One complete full-car case: everything needed for one run."""
 
     car: FullCarParams = field(default_factory=FullCarParams)
-    road: RoadParams = field(default_factory=RoadParams)           # left wheels
-    road_right: Optional[RoadParams] = None                         # None = same as the left
+    road: RoadParams = field(default_factory=RoadParams)
+    road_right: Optional[RoadParams] = None     # own road for the right wheels (overrides bump_side)
     limits: DesignLimits = field(default_factory=DesignLimits)
     sim: SimSettings = field(default_factory=full_car_sim_settings)
     drive: LongitudinalParams = field(default_factory=LongitudinalParams)
     lateral: LateralParams = field(default_factory=LateralParams)
+    bump_side: str = "both sides"               # which wheels `road` is under (BUMP_SIDES)
+
+    def _flat(self):
+        return RoadParams(profile=FLAT, speed=self.road.speed, start_time=self.road.start_time)
+
+    @property
+    def left_road(self):
+        return self._flat() if self.bump_side == "right side" else self.road
 
     @property
     def right_road(self):
-        return self.road if self.road_right is None else self.road_right
+        if self.road_right is not None:
+            return self.road_right
+        return self._flat() if self.bump_side == "left side" else self.road
 
     @property
     def initial_speed(self):
@@ -433,6 +444,9 @@ def check_case(case):
 
     if any(c.downforce for c in car.corners):
         problems["downforce"] = "corner downforce must be 0: use the aero inputs (ClA, balance)"
+
+    if case.bump_side not in BUMP_SIDES:
+        problems["bump_side"] = f"bump side must be one of: {', '.join(BUMP_SIDES)}"
 
     if drive.mode not in DRIVE_MODES:
         problems["mode"] = f"drive mode must be one of: {', '.join(DRIVE_MODES)}"
@@ -559,7 +573,7 @@ class FullCarModel:
 
         # Each corner is a quarter-car corner (spring, damper, tire); left
         # wheels on the left road, right wheels on the right road
-        road_params = (case.road, case.right_road, case.road, case.right_road)
+        road_params = (case.left_road, case.right_road, case.left_road, case.right_road)
 
         # (a flat road builds its corner on a stand-in road, then swaps it out)
         self.corners = [

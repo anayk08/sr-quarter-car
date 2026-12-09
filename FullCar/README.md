@@ -1,34 +1,69 @@
-# SR-18 Full Car model
+# SR-18 Full Car modeling tool
 
-The whole car: four quarter-car corners under one body that **bounces,
-pitches and rolls**, moving forward. It is the half car with both sides, so
-it keeps everything the half car does (pitch, aero, launch, braking, wheel
-slip) and adds **roll, antiroll bars, roll centres, one-sided bumps and a
-cornering load** (lateral load transfer, roll gradient, LLTD).
-
-It is a working model, not an app. Run a scenario, get a results table and
-a plot. Every equation is in this file and in `fullcar/fullcar.py`, and
-`verify_fullcar.py` checks the model against the quarter car, the half car,
-the textbook (Jazar & Marzbani, *Vehicle Vibrations*, ch. 12) and hand
-calculations.
+A desktop app for the whole car: four quarter-car corners under one body that
+**bounces, pitches and rolls**, moving forward. It is the half car with both
+sides, so it keeps everything the half car does (pitch, aero, launch, braking,
+wheel slip) and adds **roll, antiroll bars, roll centres, one-sided bumps and
+a cornering load** (lateral load transfer, roll gradient, LLTD). It has the
+same layout, views, road editor and sweep as the quarter-car and half-car
+apps, in green so the three windows are never mixed up.
 
 Built the same way as the half car: `quartercar/` is the quarter-car package
 the half car ships with, **unmodified**, and every corner of the full car is
 one of its corners (spring, 4-way damper, lift-off tire, road). The full
-car's own code is in `fullcar/`.
+car's own code is in `fullcar/`; the app's window, form, road editor and
+sweep in `fullcar/gui/` are the half car's, with the full car plugged in.
+
+Every equation is in this file and in `fullcar/fullcar.py`, and
+`verify_fullcar.py` checks the model against the quarter car, the half car,
+the textbook (Jazar & Marzbani, *Vehicle Vibrations*, ch. 12) and hand
+calculations.
 
 ## Setup
 
-Python 3.9 or newer.
+Needs Python 3.9 or newer. The python.org installers for Windows and macOS
+include Tkinter. (On macOS, use the python.org Python: Apple's built-in
+`/usr/bin/python3` has an old Tk whose windows never appear. Homebrew's
+Python needs `brew install python-tk`.)
 
 ```
 pip install -r requirements.txt
-python run_fullcar.py              # lists the scenarios
-python run_fullcar.py launch       # runs one: prints results, saves fullcar_launch.png
-python verify_fullcar.py           # model checks
+python run_fullcar.py
 ```
 
-## Scenarios
+`python -m fullcar` also starts it. On Linux, install Tk first
+(`sudo apt install python3-tk`). `python verify_fullcar.py` runs the model
+checks (no window).
+
+## Using the app
+
+Same as the half-car app; what the green app shows:
+
+| Area | Full-car version |
+|---|---|
+| setup tab | Chassis (wheelbase, front / rear track, CG height, pitch and roll inertia: blank = the corner masses as points), roll (antiroll bar and roll-centre height, front / rear), then every corner input as a front / rear pair (each sets the left **and** right wheel), aero, drive & tire, cornering (lateral g, when it starts, ramp time) and the road. Derived values: CG position, inertias, longitudinal load transfer, roll stiffness front / rear, roll gradient and LLTD (hand calculation), bounce / pitch / roll and wheel hop / tramp frequencies, modal damping, aero loads and sink, traction limit, steady-state roll and load transfer at the cornering g. |
+| road section | **road feature under**: both sides, left side or right side. One side only rolls and warps the car; the other side drives on a flat road. |
+| sweep tab | Front / rear springs, antiroll bars, damping scales, motion ratios, roll centres, tracks, CG height, lateral g, wheelbase, aero, tractive force, every other corner input per axle. |
+| road view | The car from behind (both rear corners, body, CG height, roll centre, bar, which wheels the bump is under, the cornering push) over a top view (wheels, tracks, CG, a / b). |
+| response view | 3 x 3: heave + pitch + roll, suspension travel, body acceleration, ride height, tire load (each for all four corners: front blue, rear orange, left solid, right dashed), lateral load transfer front / rear with a_y (or aero when driving straight), speed + longitudinal accel, wheel slip, damper curves. The worst corner of each panel is labelled. |
+| results | Spring rate F / R, min ride height F / R and body accel F / R (worse wheel of each axle), worst travel, peak roll / pitch with the LLTD and roll gradient when cornering. The summary line names the wheel with the least load and the drive / turn. |
+| sweep / ranking | Ranks by the worst corner, one axle, peak roll or pitch, roll gradient, LLTD, lateral load transfer front / rear, or the half car's longitudinal numbers. |
+
+All four corners are judged against the same design limits; a setup passes
+only if all four do (failed limits are named "FL ...", "FR ...", ...).
+
+A typical cornering study: drive mode *hold speed*, run time 0, initial
+speed blank, lateral acceleration 1.2 g, ramp starts at 0.1 s; run it, then
+sweep the front and rear antiroll bars and rank by LLTD or roll gradient.
+
+## Without the app (command line)
+
+```
+python run_fullcar.py --help       # lists the scenarios
+python run_fullcar.py launch       # runs one: prints results, saves fullcar_launch.png
+```
+
+### Scenarios
 
 | Command | What it runs |
 |---|---|
@@ -66,7 +101,7 @@ case = baseline_full_car_case()
 case = replace(case, car=replace(case.car, front_arb=8000.0))          # N*m/rad
 case = replace(case, lateral=LateralParams(acceleration=1.5 * 9.81))   # m/s^2
 result = evaluate_full_car(case)
-print(result.passed, result.failed, result.lltd)
+print(result.passed, result.failed, result.lltd)          # LLTD = front share
 ```
 
 ## Model
@@ -242,15 +277,22 @@ wheel hop / tramp 13-14 Hz.
 ## Files
 
 ```
-run_fullcar.py          run one scenario: results table + plot
+run_fullcar.py          start the app; with a scenario name: run it without the app
 verify_fullcar.py       model checks (quarter car, half car, textbook, hand calcs)
 requirements.txt
 fullcar/
   fullcar.py            the model: parameters, equations of motion, simulation,
                         linear matrices and modes, steady-cornering hand calc,
                         team baseline
-  fullcar_metrics.py    key numbers and pass / fail of a run (all four corners)
-  fullcar_plotting.py   matplotlib figures (saved as PNG)
+  fullcar_metrics.py    key numbers, pass / fail and rank metrics (all four corners)
+  fullcar_parameters.py the app's inputs, sweep variables and derived values
+  fullcar_plotting.py   road sketch and response view (also saved as PNG)
   textbook.py           Jazar & Marzbani ch. 12, equation by equation
+  registry.py           everything the app needs about the model (FULL_CAR)
+  parameters.py, plotting.py, sweep.py
+                        the half car's shared tables, plots and sweep engine
+                        (plotting.py: + the green palette)
+  gui/                  the half car's window, form, road editor and widgets
+                        (theme.py: + the green palette), and fullcar_app.py
 quartercar/             the quarter-car package the half car ships with, unmodified
 ```
